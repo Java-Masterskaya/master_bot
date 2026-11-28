@@ -50,6 +50,7 @@ dependencies {
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
+    testImplementation("org.wiremock:wiremock-standalone:3.13.2")
     testImplementation("com.networknt:json-schema-validator:1.5.6")
     testImplementation("com.fasterxml.jackson.core:jackson-databind")
 }
