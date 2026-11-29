@@ -321,8 +321,9 @@ Intake-токен физически не может пройти admin-цепо
 #### Архитектура и реализация
 
 - Используется Spring `RestClient` для выполнения HTTP-запросов.
-- Конфигурация приходит через ConfigurationProperties в 
-[YandexProperties.java](src/main/java/ru/yandex/masterbot/adapter/yandex360/properties/YandexProperties.java)
+- Настройки интеграции (`baseUrl`, `token`, `enabled`, `mode`) хранятся в общей конфигурации `AppProperties` 
+в разделе `app.channels.yandex360`.
+- Создание и настройка `RestClient` вынесены в отдельную конфигурацию `RestClientConfiguration`.
 - Настроена авторизация через заголовок `Authorization: OAuth <token>`.
 - Реализованы DTO для запросов и ответов API:
   - `SendTextRequest`
@@ -331,12 +332,11 @@ Intake-токен физически не может пройти admin-цепо
   - `YandexUpdate`
   - `YandexChat`
   - `YandexUser`
-- Для преобразования JSON используется Jackson `ObjectMapper`.
+- Для преобразования JSON используется Jackson.
 - Добавлена обработка HTTP-ошибок с извлечением описания ошибки из ответа API.
 - Реализована проверка поля `ok` для обработки ошибок, возвращаемых API с HTTP-статусом 200.
 - Добавлено собственное исключение `YandexApiException` для унифицированной обработки ошибок.
 - DTO и методы клиента документированы с помощью JavaDoc.
-
 
 ### Тестирование
 
@@ -388,12 +388,23 @@ Intake-токен физически не может пройти admin-цепо
 
 #### Тестирование Yandex Messenger Bot API
 
-Реализованы интеграционные тесты с использованием WireMock:
+Реализованы тесты с использованием JUnit 5, WireMock и `ApplicationContextRunner`.
 
+**Тестирование `YandexClient`:**
 - Проверка успешного получения обновлений.
 - Проверка успешной отправки текстового сообщения.
 - Проверка обработки HTTP-ошибок.
 - Проверка обработки ответа API с `ok = false`.
+- Проверка HTTP-запросов, заголовков авторизации, query-параметров и JSON-тела.
 
-Для тестовых HTTP-запросов используется HTTP/1.1 через `JdkClientHttpRequestFactory`, 
+**Тестирование `RestClientConfiguration`:**
+- Проверка успешного создания Spring-бина `yandexRestClient`.
+- Проверка использования `baseUrl`, заданного через `AppProperties`.
+- Проверка передачи OAuth-токена в заголовке `Authorization`.
+- Проверка выполнения HTTP-запроса через настроенный `RestClient` с помощью WireMock.
+
+Для тестовых HTTP-запросов используется HTTP/1.1 через `JdkClientHttpRequestFactory`,
 чтобы избежать проблем совместимости HTTP/2 с WireMock.
+
+`ApplicationContextRunner` используется для изолированной проверки конфигурации
+без запуска полного Spring Boot-контекста и подключения к PostgreSQL или NATS.

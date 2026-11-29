@@ -1,26 +1,25 @@
 package ru.yandex.masterbot.config;
 
+import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Qualifier;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
-import org.springframework.http.MediaType;
 import org.springframework.web.client.RestClient;
-import ru.yandex.masterbot.adapter.yandex360.properties.YandexProperties;
 
 @Configuration
-@EnableConfigurationProperties(YandexProperties.class)
 public class RestClientConfiguration {
 
   @Bean
   @Qualifier("yandexRestClient")
-  public RestClient yandexRestClient(RestClient.Builder builder, YandexProperties properties) {
+  public RestClient yandexRestClient(
+      RestClient.@NonNull Builder builder, @NonNull AppProperties appProperties) {
+
+    var yandex = appProperties.channels().yandex360();
+
     return builder
-        .clone()
-        .baseUrl(properties.baseUrl())
-        .defaultHeader(HttpHeaders.AUTHORIZATION, "OAuth " + properties.token())
-        .defaultHeader(HttpHeaders.ACCEPT, MediaType.APPLICATION_JSON_VALUE)
+        .baseUrl(yandex.baseUrl())
+        .defaultHeader(HttpHeaders.AUTHORIZATION, "OAuth " + yandex.token())
         .build();
   }
 }
