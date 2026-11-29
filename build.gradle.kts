@@ -59,6 +59,8 @@ dependencies {
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // Логирование JDK до инициализации HttpClient для проверки отсутствия утечек чувствительных данных
+    systemProperty("jdk.httpclient.HttpClient.log", "requests")
 }
 
 spotless {
