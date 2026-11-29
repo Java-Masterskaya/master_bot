@@ -1,20 +1,25 @@
 package ru.yandex.masterbot.adapter.persistence;
 
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.adapter.persistence.entity.ApplicationEntity;
 import ru.yandex.masterbot.adapter.persistence.entity.StatusHistoryEntity;
 import ru.yandex.masterbot.adapter.persistence.mapper.ApplicationMapper;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.StatusHistoryJpaRepository;
+import ru.yandex.masterbot.application.Brief;
 import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.domain.Application;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 import ru.yandex.masterbot.port.ApplicationQuery;
 
 @Repository
-public class ApplicationQueryAdapter implements ApplicationQuery {
+public class ApplicationQueryAdapter implements ApplicationQuery, ApplicationDetailsQuery {
 
   private final ApplicationJpaRepository applicationRepository;
   private final StatusHistoryJpaRepository historyRepository;
@@ -27,6 +32,57 @@ public class ApplicationQueryAdapter implements ApplicationQuery {
     this.applicationRepository = applicationRepository;
     this.historyRepository = historyRepository;
     this.mapper = mapper;
+  }
+
+  @Override
+  @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
+  public Optional<Details> findDetails(UUID id) {
+    return applicationRepository
+        .findById(id)
+        .map(entity -> {
+          Requester requester =
+              entity.getRequesterChannel() == null
+                      && entity.getRequesterUserId() == null
+                      && entity.getRequesterChatId() == null
+                      && entity.getRequesterName() == null
+                  ? null
+                  : new Requester(
+                      entity.getRequesterChannel(),
+                      entity.getRequesterUserId(),
+                      entity.getRequesterChatId(),
+                      entity.getRequesterName());
+          Brief brief =
+              new Brief(
+                  entity.getBriefGoal(),
+                  entity.getBriefAudience(),
+                  entity.getBriefProduct(),
+                  entity.getBriefDescription(),
+                  entity.getBriefRequirements(),
+                  entity.getBriefBudget(),
+                  entity.getBriefDeadline());
+          List<HistoryEntry> history =
+              historyRepository.findByApplicationIdOrderByCreatedAtAscIdAsc(id).stream()
+                  .map(entry ->
+                      new HistoryEntry(
+                          entry.getOldStatus(),
+                          entry.getNewStatus(),
+                          entry.getReason(),
+                          entry.getChangedBy(),
+                          entry.getCreatedAt()))
+                  .toList();
+          return new Details(
+              entity.getId(),
+              entity.getNumber(),
+              entity.getSource(),
+              requester,
+              brief,
+              entity.getRawPayload(),
+              entity.getStatus(),
+              history,
+              entity.getVersion(),
+              entity.getCreatedAt(),
+              entity.getUpdatedAt());
+        });
   }
 
   @Override

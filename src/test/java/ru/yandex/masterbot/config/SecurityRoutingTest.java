@@ -13,10 +13,12 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import ru.yandex.masterbot.adapter.http.admin.ApplicationController;
 import ru.yandex.masterbot.adapter.http.admin.StatsController;
 import ru.yandex.masterbot.adapter.http.intake.IntakeController;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 
 @WebMvcTest(
     controllers = {ApplicationController.class, StatsController.class, IntakeController.class})
@@ -32,6 +34,7 @@ class SecurityRoutingTest {
   static final String INTAKE_TOKEN = "intake-secret-token";
 
   @Autowired MockMvc mockMvc;
+  @MockitoBean private ApplicationDetailsQuery applicationDetails;
 
   /*
   Моки фильтров: контекст поднимается, но аутентификацию они не ставят.
