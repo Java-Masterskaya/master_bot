@@ -53,6 +53,18 @@ class AppPropertiesTest {
         });
   }
 
+  @Test
+  void enabledYandexChannelRequiresBaseUrl() {
+    runner
+        .withPropertyValues(
+            "app.channels.yandex360.enabled=true", "app.channels.yandex360.token=test-token")
+        .run(context -> {
+          assertThat(context).hasFailed();
+          assertThat(context.getStartupFailure())
+              .hasStackTraceContaining("app.channels.yandex360.base-url is required");
+        });
+  }
+
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties(AppProperties.class)
   static class PropertiesConfiguration {}
