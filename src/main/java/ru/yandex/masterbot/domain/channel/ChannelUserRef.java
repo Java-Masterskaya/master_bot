@@ -1,4 +1,4 @@
-package ru.yandex.masterbot.domain;
+package ru.yandex.masterbot.domain.channel;
 
 import java.util.Objects;
 

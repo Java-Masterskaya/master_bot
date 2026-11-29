@@ -1,4 +1,4 @@
-package ru.yandex.masterbot.domain;
+package ru.yandex.masterbot.domain.channel;
 
 /** Мессенджер, через который пользователь взаимодействует с ботом. */
 public enum Channel {

@@ -4,6 +4,11 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 import java.util.List;
 import org.junit.jupiter.api.Test;
+import ru.yandex.masterbot.domain.channel.Channel;
+import ru.yandex.masterbot.domain.channel.ChannelUserRef;
+import ru.yandex.masterbot.domain.channel.IncomingEvent;
+import ru.yandex.masterbot.domain.channel.OutgoingMessage;
+import ru.yandex.masterbot.domain.channel.Target;
 import ru.yandex.masterbot.port.UpdateSource;
 import ru.yandex.masterbot.testing.FakeMessenger;
 

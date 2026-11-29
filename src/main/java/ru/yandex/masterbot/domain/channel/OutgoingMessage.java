@@ -1,4 +1,4 @@
-package ru.yandex.masterbot.domain;
+package ru.yandex.masterbot.domain.channel;
 
 import java.util.List;
 import java.util.Objects;
@@ -10,6 +10,6 @@ public record OutgoingMessage(
   public OutgoingMessage {
     Objects.requireNonNull(target, "адресат не должен быть null");
     Objects.requireNonNull(text, "текст сообщения не должен быть null");
-    buttons = buttons.stream().map(List::copyOf).toList();
+    buttons = buttons == null ? List.of() : buttons.stream().map(List::copyOf).toList();
   }
 }

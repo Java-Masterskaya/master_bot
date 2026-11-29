@@ -1,4 +1,4 @@
-package ru.yandex.masterbot.domain;
+package ru.yandex.masterbot.domain.channel;
 
 import java.util.List;
 import java.util.Objects;
@@ -48,7 +48,7 @@ public sealed interface IncomingEvent
       Objects.requireNonNull(updateId, "идентификатор обновления не должен быть null");
       Objects.requireNonNull(from, "отправитель не должен быть null");
       Objects.requireNonNull(name, "имя команды не должно быть null");
-      args = List.copyOf(args);
+      args = args == null ? List.of() : List.copyOf(args);
     }
   }
 

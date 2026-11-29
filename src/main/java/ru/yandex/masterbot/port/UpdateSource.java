@@ -2,7 +2,7 @@ package ru.yandex.masterbot.port;
 
 import java.util.List;
 import java.util.Objects;
-import ru.yandex.masterbot.domain.IncomingEvent;
+import ru.yandex.masterbot.domain.channel.IncomingEvent;
 
 /** Источник событий; вызывается polling-циклом канала. Курсор сохраняет вызывающая сторона. */
 public interface UpdateSource {

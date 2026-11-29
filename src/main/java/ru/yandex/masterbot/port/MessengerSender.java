@@ -1,6 +1,6 @@
 package ru.yandex.masterbot.port;
 
-import ru.yandex.masterbot.domain.OutgoingMessage;
+import ru.yandex.masterbot.domain.channel.OutgoingMessage;
 
 /** Отправляет сообщения; вызывается ядром через outbox-доставщик. */
 public interface MessengerSender {
