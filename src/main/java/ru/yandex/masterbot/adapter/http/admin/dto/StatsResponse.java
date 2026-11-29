@@ -19,16 +19,18 @@ public record StatsResponse(
         long applicationsLast7Days,
     @Schema(description = "Количество заявок за последние 30 дней", example = "48")
         long applicationsLast30Days,
-    @Schema(description = "Топ заявителей по количеству заявок") List<RequesterStats> topRequesters,
+    @Schema(description = "Топ заявителей по количеству заявок. Пока возвращается пустой список.")
+        List<RequesterStats> topRequesters,
     @Schema(
-            description = "Медианное время от создания заявки до принятия решения, в секундах",
+            description = "Медианное время от создания заявки до первого решения, в секундах",
+            nullable = true,
             example = "86400")
         Long medianTimeToDecisionSeconds,
     @Schema(
-            description = "Распределение заявок по рекомендациям",
-            example = "{\"ACCEPT\": 10, \"REJECT\": 4, \"CLARIFY\": 6}")
+            description = "Распределение по рекомендациям. Пока возвращается пустой объект.",
+            example = "{}")
         Map<String, Long> applicationsByRecommendation,
-    @Schema(description = "Общее количество использованных токенов", example = "125000")
+    @Schema(description = "Количество использованных токенов. Пока возвращается 0.", example = "0")
         long totalTokens) {
 
   /** Статистика по отдельному заявителю. */
