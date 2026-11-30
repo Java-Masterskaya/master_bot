@@ -35,14 +35,18 @@ class TelegramClientConfigTest {
   void createsClientWithoutCallingTelegram() {
     runner
         .withPropertyValues(
-            "app.channels.telegram.enabled=true", "app.channels.telegram.token=test")
+            "app.channels.telegram.enabled=true",
+            "app.channels.telegram.token=test",
+            "app.channels.telegram.base-url=https://api.telegram.org")
         .run(context -> assertThat(context).hasNotFailed().hasSingleBean(TelegramClient.class));
   }
 
   @Test
   void rejectsEnabledChannelWithoutToken() {
     runner
-        .withPropertyValues("app.channels.telegram.enabled=true")
+        .withPropertyValues(
+            "app.channels.telegram.enabled=true",
+            "app.channels.telegram.base-url=https://api.telegram.org")
         .run(context -> assertThat(context).hasFailed());
   }
 

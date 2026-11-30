@@ -18,7 +18,7 @@ public class TelegramClientConfig {
   @Bean
   public TelegramClient telegramClient(AppProperties properties, ObjectMapper mapper) {
     return new TelegramClient(
-        "https://api.telegram.org",
+        properties.channels().telegram().baseUrl(),
         properties.channels().telegram().token(),
         mapper,
         CONNECT_TIMEOUT,
