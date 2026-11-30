@@ -72,6 +72,7 @@ app:
   channels:
     telegram:
       enabled: ${TELEGRAM_ENABLED:false}
+      base-url: ${TELEGRAM_URL:https://api.telegram.org}
       token: ${TELEGRAM_TOKEN:}
       mode: ${TELEGRAM_MODE:polling}
     yandex360:

@@ -47,6 +47,12 @@ public record AppProperties(
       return telegram == null || !telegram.enabled() || hasText(telegram.token());
     }
 
+    /** Проверяет наличие базового URL Telegram, если интеграция включена. */
+    @AssertTrue(message = "app.channels.telegram.base-url is required when telegram is enabled")
+    public boolean isTelegramBaseUrlConfigured() {
+      return telegram == null || !telegram.enabled() || hasText(telegram.baseUrl());
+    }
+
     /** Проверяет наличие токена Yandex 360, если интеграция включена. */
     @AssertTrue(message = "app.channels.yandex360.token is required when yandex360 is enabled")
     public boolean isYandex360TokenConfigured() {
