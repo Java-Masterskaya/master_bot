@@ -3,6 +3,13 @@ app:
     token: test-admin-token
   intake:
     token: test-intake-token
+    rate-limit:
+      rps: 1000
+      burst: 1000
+    max-body-bytes: 65536
+  managers-chat:
+    channel: yandex360
+    chat-id: test-managers-chat
 
 spring:
   flyway:

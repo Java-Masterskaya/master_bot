@@ -8,6 +8,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
 
 /** Общая обработка ошибок HTTP API. */
 @RestControllerAdvice
@@ -35,6 +36,17 @@ public class GlobalExceptionHandler {
     problem.setTitle("Validation failed");
     problem.setProperty("fieldErrors", fieldErrors);
 
+    return ResponseEntity.unprocessableEntity().body(problem);
+  }
+
+  @ExceptionHandler(IdempotencyConflictException.class)
+  public ResponseEntity<ProblemDetail> handleIdempotencyConflict(IdempotencyConflictException e) {
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            "Idempotency-Key уже использован с другим телом запроса");
+    problem.setTitle("Idempotency conflict");
+    problem.setProperty("idempotencyKey", e.getKey());
     return ResponseEntity.unprocessableEntity().body(problem);
   }
 }

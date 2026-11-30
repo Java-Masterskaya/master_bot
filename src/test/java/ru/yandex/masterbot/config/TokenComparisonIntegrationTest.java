@@ -69,6 +69,6 @@ class TokenComparisonIntegrationTest extends AbstractIntegrationTest {
                       "customerContact": "manager@example.com"
                     }
                     """))
-        .andExpect(status().isNotImplemented()); // 501 — security пройден
+        .andExpect(status().isCreated());
   }
 }

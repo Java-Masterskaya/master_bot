@@ -169,6 +169,33 @@ python -m pytest
 - Реализована глобальная обработка ошибок валидации с возвратом 422 ProblemDetail, включая список fieldErrors.
 - Реализации эндпоинтов оставлены в виде заглушек с ответом 501 Not Implemented, поскольку бизнес-логика не входит в объём задачи.
 
+### Intake API для лендинга
+Приём заявок из формы на сайте. Основной поток для аккаунт-менеджеров.
+
+### Требования
+
+- **Intake-токен** — выдаётся командой, передаётся в `Authorization: Bearer <token>`.
+- **Idempotency-Key** — уникальный UUID на каждую отправку формы. Защищает от дублей при ретрае или двойном клике.
+- **Content-Type: application/json**.
+- Тело запроса — не более **64 КБ**.
+
+```bash
+curl -X POST https://masterbot.example/api/v1/intake/applications \
+-H "Authorization: Bearer $INTAKE_TOKEN" \
+-H "Idempotency-Key: $(uuidgen)" \
+-H "Content-Type: application/json" \
+-d '{
+"title": "CRM для отдела продаж",
+"customer": "ООО Ромашка",
+"description": "Необходимо разработать CRM-систему для автоматизации работы отдела продаж.",
+"expectedResult": "Автоматизация обработки заявок",
+"stack": "Java, Spring Boot, PostgreSQL",
+"deadlines": "3 месяца",
+"customerContact": "manager@example.com",
+"utm_source": "yandex"
+}'
+```
+
 ### Стэйт-машина заявок
 
 - **`ApplicationStatus`** — enum с `canTransitionTo(target)` и `isTerminal()`;

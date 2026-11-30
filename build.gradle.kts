@@ -47,6 +47,9 @@ dependencies {
     // SpringDoc OpenAPI
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.9.1")
 
+    //Rate limiting
+    implementation("com.bucket4j:bucket4j_jdk17-core:8.22.0")
+
     // Тестирование
     testImplementation(testFixtures(project(":")))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
