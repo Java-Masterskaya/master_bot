@@ -34,16 +34,26 @@ public class RequestSizeLimitFilter extends OncePerRequestFilter {
       HttpServletRequest request, HttpServletResponse response, FilterChain chain)
       throws ServletException, IOException {
 
-    if (request.getContentLengthLong() > maxBytes) {
-      response.setStatus(HttpStatus.PAYLOAD_TOO_LARGE.value());
-      response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
-      ProblemDetail problem =
-          ProblemDetail.forStatusAndDetail(
-              HttpStatus.PAYLOAD_TOO_LARGE, "Тело запроса превышает " + maxBytes + " байт");
-      problem.setTitle("Payload too large");
-      objectMapper.writeValue(response.getOutputStream(), problem);
+    long contentLength = request.getContentLengthLong();
+    if (contentLength > maxBytes) {
+      writePayloadTooLarge(response);
       return;
     }
-    chain.doFilter(request, response);
+
+    if (contentLength < 0) {
+      chain.doFilter(new LimitedRequestWrapper(request, maxBytes), response);
+    } else {
+      chain.doFilter(request, response);
+    }
+  }
+
+  private void writePayloadTooLarge(HttpServletResponse response) throws IOException {
+    response.setStatus(HttpStatus.PAYLOAD_TOO_LARGE.value());
+    response.setContentType(MediaType.APPLICATION_PROBLEM_JSON_VALUE);
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.PAYLOAD_TOO_LARGE, "Тело запроса превышает " + maxBytes + " байт");
+    problem.setTitle("Payload too large");
+    objectMapper.writeValue(response.getOutputStream(), problem);
   }
 }
