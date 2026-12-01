@@ -3,10 +3,10 @@ package ru.yandex.masterbot.application.application;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import ru.yandex.masterbot.application.Brief;
 import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.ApplicationStatus;
+import ru.yandex.masterbot.domain.brief.Brief;
 
 public interface ApplicationStore {
 

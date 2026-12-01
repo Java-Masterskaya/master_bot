@@ -13,11 +13,11 @@ import ru.yandex.masterbot.adapter.persistence.entity.StatusHistoryEntity;
 import ru.yandex.masterbot.adapter.persistence.mapper.ApplicationMapper;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.StatusHistoryJpaRepository;
-import ru.yandex.masterbot.application.Brief;
 import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.application.application.ApplicationStore;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.ApplicationStatus;
+import ru.yandex.masterbot.domain.brief.Brief;
 
 @Repository
 public class ApplicationStoreAdapter implements ApplicationStore {

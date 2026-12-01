@@ -22,10 +22,11 @@ public class BriefDialog {
     Objects.requireNonNull(target, "адресат не должен быть null");
     Objects.requireNonNull(now, "время не должно быть null");
 
-    DialogState state = new DialogState(BriefField.TITLE, Map.of(), 0, now, target, false);
+    DialogState state = new DialogState(BriefField.PROJECT_NAME, Map.of(), 0, now, target, false);
 
     return new DialogResult(
-        state, List.of(message(target, GREETING), message(target, BriefField.TITLE.question())));
+        state,
+        List.of(message(target, GREETING), message(target, BriefField.PROJECT_NAME.question())));
   }
 
   public DialogResult handle(DialogState state, IncomingEvent event, Instant now) {

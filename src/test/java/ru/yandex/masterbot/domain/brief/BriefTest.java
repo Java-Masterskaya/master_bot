@@ -14,8 +14,14 @@ import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 
 class BriefTest {
+
   @ParameterizedTest
-  @CsvSource({"TITLE,3,200", "CUSTOMER,2,200", "DESCRIPTION,30,3000", "EXPECTED_RESULT,10,2000"})
+  @CsvSource({
+    "PROJECT_NAME,3,200",
+    "CUSTOMER_ORGANIZATION,2,200",
+    "PRODUCT_DESCRIPTION,30,3000",
+    "EXPECTED_RESULT_MVP,10,2000"
+  })
   void validatesLengthInUnicodeCodePoints(BriefField field, int min, int max) {
     assertFalse(field.isValid("📋".repeat(min - 1)));
     assertTrue(field.isValid("📋".repeat(min)));
@@ -28,8 +34,8 @@ class BriefTest {
   void validatesContactAndAllowsFreeText() {
     assertFalse(BriefField.CUSTOMER_CONTACT.isValid(" "));
     assertTrue(BriefField.CUSTOMER_CONTACT.isValid("user@example.org"));
-    assertTrue(BriefField.STACK.isValid("нет"));
-    assertTrue(BriefField.DEADLINES.isValid("После согласования MVP"));
+    assertTrue(BriefField.TECH_STACK_REQUIREMENTS.isValid("нет"));
+    assertTrue(BriefField.DEADLINE_TEXT.isValid("После согласования MVP"));
   }
 
   @ParameterizedTest
@@ -58,12 +64,12 @@ class BriefTest {
   private static Map<BriefField, String> validAnswers() {
     return new EnumMap<>(
         Map.of(
-            BriefField.TITLE, "Отчёты",
-            BriefField.CUSTOMER, "Команда",
-            BriefField.DESCRIPTION, "Собрать отчёты по проектам в одном месте.",
-            BriefField.EXPECTED_RESULT, "Панель с отчётами",
-            BriefField.STACK, "нет",
-            BriefField.DEADLINES, "Один месяц",
+            BriefField.PROJECT_NAME, "Отчёты",
+            BriefField.CUSTOMER_ORGANIZATION, "Команда",
+            BriefField.PRODUCT_DESCRIPTION, "Собрать отчёты по проектам в одном месте.",
+            BriefField.EXPECTED_RESULT_MVP, "Панель с отчётами",
+            BriefField.TECH_STACK_REQUIREMENTS, "нет",
+            BriefField.DEADLINE_TEXT, "Один месяц",
             BriefField.CUSTOMER_CONTACT, "user@example.org"));
   }
 }
