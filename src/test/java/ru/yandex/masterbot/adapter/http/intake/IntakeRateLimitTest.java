@@ -42,8 +42,15 @@ public class IntakeRateLimitTest {
   private static final String INTAKE_TOKEN = "intake-secret-token";
   private static final String BODY =
       """
-      {"description":"Нужно создать CRM для автоматизации работы отдела продаж.",
-      "customerContact":"manager@example.com"}
+      {
+      	"projectName": "CRM",
+      	"customerOrganization": "ООО Ромашка",
+      	"productDescription": "Нужно создать CRM для автоматизации работы отдела продаж.",
+      	"expectedResultMvp": "Автоматизация отдела продаж",
+      	"techStackRequirements": "Java, Spring Boot",
+      	"deadlineText": "3 месяца",
+      	"customerContact": "manager@example.com"
+      }
       """;
 
   @Autowired private MockMvc mockMvc;

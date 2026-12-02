@@ -1,4 +1,4 @@
-package ru.yandex.masterbot.application.intake;
+package ru.yandex.masterbot.adapter.http.intake;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -7,6 +7,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.EnumMap;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -21,17 +22,28 @@ import ru.yandex.masterbot.adapter.persistence.entity.IdempotencyEntity;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.IntakeIdempotencyJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.OutboxJpaRepository;
-import ru.yandex.masterbot.application.Brief;
 import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.application.application.ApplicationService;
+import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
+import ru.yandex.masterbot.application.intake.IntakeApplicationService;
+import ru.yandex.masterbot.application.intake.IntakeIdempotencyStore;
 import ru.yandex.masterbot.domain.Application;
+import ru.yandex.masterbot.domain.brief.Brief;
+import ru.yandex.masterbot.domain.brief.BriefField;
 
 class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 
   private static final String BODY =
       """
-      {"description":"Нужно создать CRM для автоматизации работы отдела продаж.",
-      "customerContact":"manager@example.com"}
+      {
+      	"projectName": "CRM",
+      	"customerOrganization": "ООО Ромашка",
+      	"productDescription": "Автоматизация работы отдела продаж",
+      	"expectedResultMvp": "Работающий MVP CRM с базовыми сделками",
+      	"techStackRequirements": "Java, Spring Boot, PostgreSQL",
+      	"deadlineText": "3 месяца",
+      	"customerContact": "manager@example.com"
+      }
       """;
 
   @Autowired private IntakeApplicationService intakeService;
@@ -50,8 +62,15 @@ class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
   }
 
   private static Brief brief() {
-    return new Brief(
-        "CRM", "ООО Ромашка", "Автоматизация", "Нужно создать CRM", "Java", null, "3 месяца");
+    Map<BriefField, String> answers = new EnumMap<>(BriefField.class);
+    answers.put(BriefField.PROJECT_NAME, "CRM");
+    answers.put(BriefField.CUSTOMER_ORGANIZATION, "ООО Ромашка");
+    answers.put(BriefField.PRODUCT_DESCRIPTION, "Автоматизация работы отдела продаж");
+    answers.put(BriefField.EXPECTED_RESULT_MVP, "Работающий MVP CRM с базовыми сделками");
+    answers.put(BriefField.TECH_STACK_REQUIREMENTS, "Java, Spring Boot, PostgreSQL");
+    answers.put(BriefField.DEADLINE_TEXT, "3 месяца");
+    answers.put(BriefField.CUSTOMER_CONTACT, "manager@example.com");
+    return new Brief(answers);
   }
 
   private static Requester requester() {
@@ -76,7 +95,8 @@ class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
   @Test
   void sameKeyDifferentBodyThrowsConflict() throws Exception {
     JsonNode body1 = objectMapper.readTree(BODY);
-    JsonNode body2 = objectMapper.readTree(BODY.replace("CRM", "ERP"));
+    JsonNode body2 =
+        objectMapper.readTree(BODY.replace("\"projectName\": \"CRM\"", "\"projectName\": \"ERP\""));
 
     intakeService.accept("key-2", body1, brief(), requester());
 
@@ -106,9 +126,8 @@ class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
     JsonNode body = objectMapper.readTree(BODY);
 
     CountDownLatch start = new CountDownLatch(1);
-    ExecutorService executor = Executors.newFixedThreadPool(2);
 
-    try {
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
       Future<IntakeApplicationService.Result> f1 =
           executor.submit(() -> {
             start.await();
@@ -128,8 +147,6 @@ class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
       assertThat(applicationRepository.count()).isEqualTo(1);
       assertThat(r1.application().id()).isEqualTo(r2.application().id());
       assertThat(idempotencyRepository.count()).isEqualTo(1);
-    } finally {
-      executor.shutdownNow();
     }
   }
 }

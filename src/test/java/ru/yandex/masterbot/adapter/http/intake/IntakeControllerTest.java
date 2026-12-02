@@ -46,13 +46,15 @@ class IntakeControllerTest {
   private static final String INTAKE_TOKEN = "intake-secret-token";
   private static final String VALID_BODY =
       """
-      {"title":"CRM для отдела продаж",
-      "customer":"ООО Ромашка",
-      "description":"Нужно создать CRM для автоматизации работы отдела продаж.",
-      "expectedResult":"Автоматизация обработки заявок",
-      "stack":"Java, Spring Boot, PostgreSQL",
-      "deadlines":"3 месяца",
-      "customerContact":"manager@example.com"}
+      {
+      	"projectName": "CRM",
+      	"customerOrganization": "ООО Ромашка",
+      	"productDescription": "Нужно создать CRM для отдела продаж",
+      	"expectedResultMvp": "Автоматизация отдела продаж",
+      	"techStackRequirements": "Java, Spring Boot",
+      	"deadlineText": "3 месяца",
+      	"customerContact": "manager@example.com"
+      }
       """;
 
   @Autowired private MockMvc mockMvc;
@@ -105,14 +107,14 @@ class IntakeControllerTest {
                 .content(
                     """
                     {
-                      "description": "Слишком коротко",
-                      "customerContact": "manager@example.com"
+                    	"productDescription": "Слишком коротко",
+                    	"customerContact": "manager@example.com"
                     }
                     """))
         .andExpect(status().isUnprocessableEntity())
         .andExpect(jsonPath("$.title").value("Validation failed"))
         .andExpect(jsonPath("$.status").value(422))
-        .andExpect(jsonPath("$.fieldErrors[0].field").value("description"));
+        .andExpect(jsonPath("$.fieldErrors[0].field").value("productDescription"));
   }
 
   @Test
@@ -126,7 +128,7 @@ class IntakeControllerTest {
                 .content(
                     """
                     {
-                      "description": "Необходимо разработать CRM-систему для отдела продаж."
+                    	"productDescription": "Нужно создать CRM для отдела продаж"
                     }
                     """))
         .andExpect(status().isUnprocessableEntity())

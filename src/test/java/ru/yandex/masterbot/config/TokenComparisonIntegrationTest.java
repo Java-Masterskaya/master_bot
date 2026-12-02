@@ -60,12 +60,12 @@ class TokenComparisonIntegrationTest extends AbstractIntegrationTest {
                 .content(
                     """
                     {
-                      "title": "CRM",
-                      "customer": "ООО Ромашка",
-                      "description": "Нужно создать CRM для отдела продаж.",
-                      "expectedResult": "Автоматизация",
-                      "stack": "Java",
-                      "deadlines": "3 месяца",
+                      "projectName": "CRM",
+                      "customerOrganization": "ООО Ромашка",
+                      "productDescription": "Нужно создать CRM для отдела продаж.",
+                      "expectedResultMvp": "Автоматизация",
+                      "techStackRequirements": "Java",
+                      "deadlineText": "3 месяца",
                       "customerContact": "manager@example.com"
                     }
                     """))

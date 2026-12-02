@@ -13,11 +13,11 @@ import java.util.Map;
 public class IntakeApplicationRequest {
   @Size(min = 3, max = 200, message = "Название должно содержать от 3 до 200 символов")
   @Schema(description = "Название проекта", example = "CRM для отдела продаж")
-  String title;
+  String projectName;
 
   @Size(min = 2, max = 200, message = "Название заказчика должно содержать от 2 до 200 символов")
   @Schema(description = "Организация-заказчик", example = "ООО Ромашка")
-  String customer;
+  String customerOrganization;
 
   @NotBlank(message = "Описание обязательно")
   @Size(min = 30, max = 3000, message = "Описание должно содержать от 30 до 3000 символов")
@@ -25,20 +25,20 @@ public class IntakeApplicationRequest {
       description = "Описание проекта, не менее 30 символов",
       example = "Необходимо разработать CRM-систему для автоматизации работы отдела продаж.",
       requiredMode = Schema.RequiredMode.REQUIRED)
-  String description;
+  String productDescription;
 
   @Size(
       min = 10,
       max = 2000,
       message = "Ожидаемый результат должен содержать от 10 до 2000 символов")
   @Schema(description = "Ожидаемый результат проекта", example = "Автоматизация обработки заявок")
-  String expectedResult;
+  String expectedResultMvp;
 
   @Schema(description = "Технологический стек", example = "Java, Spring Boot, PostgreSQL")
-  String stack;
+  String techStackRequirements;
 
   @Schema(description = "Желаемые сроки реализации", example = "3 месяца")
-  String deadlines;
+  String deadlineText;
 
   @NotBlank(message = "Контакт заказчика обязателен")
   @Schema(
@@ -60,52 +60,52 @@ public class IntakeApplicationRequest {
     return extra;
   }
 
-  public String getTitle() {
-    return title;
+  public String getProjectName() {
+    return projectName;
   }
 
-  public void setTitle(String title) {
-    this.title = title;
+  public void setProjectName(String projectName) {
+    this.projectName = projectName;
   }
 
-  public String getCustomer() {
-    return customer;
+  public String getCustomerOrganization() {
+    return customerOrganization;
   }
 
-  public void setCustomer(String customer) {
-    this.customer = customer;
+  public void setCustomerOrganization(String customerOrganization) {
+    this.customerOrganization = customerOrganization;
   }
 
-  public String getDescription() {
-    return description;
+  public String getProductDescription() {
+    return productDescription;
   }
 
-  public void setDescription(String description) {
-    this.description = description;
+  public void setProductDescription(String productDescription) {
+    this.productDescription = productDescription;
   }
 
-  public String getExpectedResult() {
-    return expectedResult;
+  public String getExpectedResultMvp() {
+    return expectedResultMvp;
   }
 
-  public void setExpectedResult(String expectedResult) {
-    this.expectedResult = expectedResult;
+  public void setExpectedResultMvp(String expectedResultMvp) {
+    this.expectedResultMvp = expectedResultMvp;
   }
 
-  public String getStack() {
-    return stack;
+  public String getTechStackRequirements() {
+    return techStackRequirements;
   }
 
-  public void setStack(String stack) {
-    this.stack = stack;
+  public void setTechStackRequirements(String techStackRequirements) {
+    this.techStackRequirements = techStackRequirements;
   }
 
-  public String getDeadlines() {
-    return deadlines;
+  public String getDeadlineText() {
+    return deadlineText;
   }
 
-  public void setDeadlines(String deadlines) {
-    this.deadlines = deadlines;
+  public void setDeadlineText(String deadlineText) {
+    this.deadlineText = deadlineText;
   }
 
   public String getCustomerContact() {

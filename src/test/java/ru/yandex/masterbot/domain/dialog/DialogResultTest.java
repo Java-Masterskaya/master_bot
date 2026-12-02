@@ -19,7 +19,7 @@ class DialogResultTest {
   void keepsItsOwnImmutableCopyOfOutgoingMessages() {
     DialogState state =
         new DialogState(
-            BriefField.TITLE,
+            BriefField.PROJECT_NAME,
             Map.of(),
             0,
             Instant.parse("2026-11-30T12:00:00Z"),
@@ -43,7 +43,7 @@ class DialogResultTest {
 
     DialogState state =
         new DialogState(
-            BriefField.TITLE,
+            BriefField.PROJECT_NAME,
             Map.of(),
             0,
             Instant.parse("2026-11-30T12:00:00Z"),
