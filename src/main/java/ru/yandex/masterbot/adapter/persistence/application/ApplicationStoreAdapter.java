@@ -4,6 +4,7 @@ import jakarta.persistence.EntityNotFoundException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -44,6 +45,26 @@ public class ApplicationStoreAdapter implements ApplicationStore {
     ApplicationEntity savedEntity = applicationRepository.saveAndFlush(entity);
 
     return mapper.toDomain(savedEntity, List.of());
+  }
+
+  @Override
+  @Transactional
+  public Application create(
+      Brief brief, String source, Requester requester, Map<String, Object> rawPayload) {
+    ApplicationEntity entity =
+        ApplicationEntity.create(
+            UUID.randomUUID(), source, brief, requester, rawPayload, Instant.now());
+    return mapper.toDomain(applicationRepository.saveAndFlush(entity), List.of());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<Application> findById(UUID id) {
+    return applicationRepository
+        .findById(id)
+        .map(e ->
+            mapper.toDomain(
+                e, historyRepository.findByApplicationIdInOrderByCreatedAtAsc(List.of(id))));
   }
 
   @Override
