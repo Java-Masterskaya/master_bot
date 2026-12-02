@@ -8,6 +8,11 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -94,5 +99,37 @@ class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 
     assertThat(deleted).isEqualTo(1);
     assertThat(idempotencyRepository.findById("old-key")).isEmpty();
+  }
+
+  @Test
+  void concurrentSameKeyCreatesSingleApplication() throws Exception {
+    JsonNode body = objectMapper.readTree(BODY);
+
+    CountDownLatch start = new CountDownLatch(1);
+    ExecutorService executor = Executors.newFixedThreadPool(2);
+
+    try {
+      Future<IntakeApplicationService.Result> f1 =
+          executor.submit(() -> {
+            start.await();
+            return intakeService.accept("race-key", body, brief(), requester());
+          });
+      Future<IntakeApplicationService.Result> f2 =
+          executor.submit(() -> {
+            start.await();
+            return intakeService.accept("race-key", body, brief(), requester());
+          });
+
+      start.countDown();
+
+      var r1 = f1.get(20, TimeUnit.SECONDS);
+      var r2 = f2.get(20, TimeUnit.SECONDS);
+
+      assertThat(applicationRepository.count()).isEqualTo(1);
+      assertThat(r1.application().id()).isEqualTo(r2.application().id());
+      assertThat(idempotencyRepository.count()).isEqualTo(1);
+    } finally {
+      executor.shutdownNow();
+    }
   }
 }

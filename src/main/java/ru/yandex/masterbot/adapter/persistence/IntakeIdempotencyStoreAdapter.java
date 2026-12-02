@@ -3,11 +3,9 @@ package ru.yandex.masterbot.adapter.persistence;
 import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.adapter.persistence.entity.IdempotencyEntity;
 import ru.yandex.masterbot.adapter.persistence.repository.IntakeIdempotencyJpaRepository;
 import ru.yandex.masterbot.application.intake.IntakeIdempotencyStore;
 
@@ -36,10 +34,8 @@ public class IntakeIdempotencyStoreAdapter implements IntakeIdempotencyStore {
   @Override
   @Transactional(propagation = Propagation.MANDATORY)
   public void save(String key, String requestHash, UUID applicationId) {
-    try {
-      repository.saveAndFlush(
-          new IdempotencyEntity(key, requestHash, applicationId, Instant.now()));
-    } catch (DataIntegrityViolationException e) {
+    int inserted = repository.insertIfAbsent(key, requestHash, applicationId);
+    if (inserted == 0) {
       throw new DuplicateKeyException(key);
     }
   }

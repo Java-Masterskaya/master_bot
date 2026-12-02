@@ -97,7 +97,7 @@ public class IntakeApplicationService {
           managersChatChannel,
           managersChatRecipient,
           "Новая заявка №" + application.number(),
-          "intake:" + key + ":created");
+          "intake:" + application.id() + ":created");
     }
 
     return new Result(application, true);
