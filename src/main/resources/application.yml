@@ -73,6 +73,14 @@ app:
     max-body-bytes: ${INTAKE_MAX_BODY_BYTES:65536}
   nats:
     url: ${NATS_URL:nats://localhost:4222}
+    stream:
+      name: EVAL
+      subjects:
+        - eval.requests.v1
+        - eval.results.v1
+      consumer:
+        name: results
+        filter-subject: eval.results.v1
   channels:
     telegram:
       enabled: ${TELEGRAM_ENABLED:false}

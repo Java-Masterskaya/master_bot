@@ -10,6 +10,17 @@ app:
   managers-chat:
     channel: yandex360
     chat-id: test-managers-chat
+  nats:
+    enabled: false
+    url: ${NATS_URL:nats://localhost:4222}
+    stream:
+      name: EVAL
+      subjects:
+        - eval.requests.v1
+        - eval.results.v1
+    consumer:
+      name: results
+      filter-subject: eval.results.v1
 
 spring:
   flyway:
