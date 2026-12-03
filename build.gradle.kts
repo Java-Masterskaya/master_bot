@@ -50,6 +50,9 @@ dependencies {
     //Rate limiting
     implementation("com.bucket4j:bucket4j_jdk17-core:8.22.0")
 
+    // NATS JetStream
+    implementation("io.nats:jnats:2.26.4")
+
     // Тестирование
     testImplementation(testFixtures(project(":")))
     testImplementation("org.springframework.boot:spring-boot-starter-test")

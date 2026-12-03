@@ -3,6 +3,7 @@ package ru.yandex.masterbot.config;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
+import java.util.List;
 import org.jspecify.annotations.NonNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.validation.annotation.Validated;
@@ -36,7 +37,11 @@ public record AppProperties(
   }
 
   /** Настройки подключения к NATS. */
-  public record Nats(String url) {}
+  public record Nats(@NotNull String url, @Valid Stream stream, @Valid Consumer consumer) {
+    public record Stream(String name, List<String> subjects) {}
+
+    public record Consumer(String name, String filterSubject) {}
+  }
 
   /** Настройки интеграций с мессенджерами. */
   public record Channels(@Valid @NotNull Channel telegram, @Valid @NotNull Channel yandex360) {
