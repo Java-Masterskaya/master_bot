@@ -36,10 +36,11 @@ public class BriefDialog {
     Objects.requireNonNull(now, "время не должно быть null");
 
     DialogState state =
-        new DialogState(BriefField.TITLE, Map.of(), 0, now, target, DialogPhase.ASKING);
+        new DialogState(BriefField.PROJECT_NAME, Map.of(), 0, now, target, DialogPhase.ASKING);
 
     return new DialogResult(
-        state, List.of(message(target, GREETING), message(target, BriefField.TITLE.question())));
+        state,
+        List.of(message(target, GREETING), message(target, BriefField.PROJECT_NAME.question())));
   }
 
   /**
@@ -392,12 +393,12 @@ public class BriefDialog {
 
   private static String fieldLabel(BriefField field) {
     return switch (field) {
-      case TITLE -> "Название проекта";
-      case CUSTOMER -> "Заказчик";
-      case DESCRIPTION -> "Описание проекта";
-      case EXPECTED_RESULT -> "Ожидаемый результат";
-      case STACK -> "Технологический стек и ограничения";
-      case DEADLINES -> "Сроки";
+      case PROJECT_NAME -> "Название проекта";
+      case CUSTOMER_ORGANIZATION -> "Заказчик";
+      case PRODUCT_DESCRIPTION -> "Описание проекта";
+      case EXPECTED_RESULT_MVP -> "Ожидаемый результат";
+      case TECH_STACK_REQUIREMENTS -> "Технологический стек и ограничения";
+      case DEADLINE_TEXT -> "Сроки";
       case CUSTOMER_CONTACT -> "Контакт заказчика";
     };
   }

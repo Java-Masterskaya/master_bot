@@ -44,11 +44,11 @@ class BriefDialogTest {
   void startsDialogWithGreetingAndFirstQuestion() {
     DialogResult result = dialog.start(TARGET, START_TIME);
 
-    assertEquals(BriefField.TITLE, result.newState().currentField());
+    assertEquals(BriefField.PROJECT_NAME, result.newState().currentField());
     assertEquals(0, result.newState().draftVersion());
     assertEquals(2, result.outgoingMessages().size());
     assertTrue(result.outgoingMessages().get(0).text().contains("Здравствуйте"));
-    assertEquals(BriefField.TITLE.question(), result.outgoingMessages().get(1).text());
+    assertEquals(BriefField.PROJECT_NAME.question(), result.outgoingMessages().get(1).text());
   }
 
   @Test
@@ -223,10 +223,10 @@ class BriefDialogTest {
 
   private static Stream<Arguments> invalidAnswers() {
     return Stream.of(
-        Arguments.of(BriefField.TITLE, "ab"),
-        Arguments.of(BriefField.CUSTOMER, "a"),
-        Arguments.of(BriefField.DESCRIPTION, "Слишком короткий текст"),
-        Arguments.of(BriefField.EXPECTED_RESULT, "Мало"),
+        Arguments.of(BriefField.PROJECT_NAME, "ab"),
+        Arguments.of(BriefField.CUSTOMER_ORGANIZATION, "a"),
+        Arguments.of(BriefField.PRODUCT_DESCRIPTION, "Слишком короткий текст"),
+        Arguments.of(BriefField.EXPECTED_RESULT_MVP, "Мало"),
         Arguments.of(BriefField.CUSTOMER_CONTACT, "   "));
   }
 
@@ -237,13 +237,14 @@ class BriefDialogTest {
 
     DialogResult result = dialog.handle(initialState, unsupported, NEXT_TIME);
 
-    assertEquals(BriefField.TITLE, result.newState().currentField());
+    assertEquals(BriefField.PROJECT_NAME, result.newState().currentField());
     assertEquals(initialState.answers(), result.newState().answers());
     assertEquals(initialState.draftVersion(), result.newState().draftVersion());
     assertEquals(NEXT_TIME, result.newState().lastActivityAt());
 
     assertTrue(result.outgoingMessages().getFirst().text().contains("текстовый ответ"));
-    assertTrue(result.outgoingMessages().getFirst().text().contains(BriefField.TITLE.question()));
+    assertTrue(
+        result.outgoingMessages().getFirst().text().contains(BriefField.PROJECT_NAME.question()));
   }
 
   @Test
@@ -287,15 +288,17 @@ class BriefDialogTest {
   void acceptsFreeTextForStackAndDeadlines(BriefField field) {
     DialogState state = new DialogState(field, java.util.Map.of(), 0, START_TIME, TARGET, false);
 
-    DialogResult result = dialog.handle(state, text(""), NEXT_TIME);
+    String answer = "Свободный текст";
+    DialogResult result = dialog.handle(state, text(answer), NEXT_TIME);
 
-    assertEquals("", result.newState().answers().get(field));
+    assertEquals(answer, result.newState().answers().get(field));
     assertEquals(1, result.newState().draftVersion());
     assertNotNull(result.newState().lastActivityAt());
   }
 
   private static Stream<Arguments> freeTextFields() {
-    return Stream.of(Arguments.of(BriefField.STACK), Arguments.of(BriefField.DEADLINES));
+    return Stream.of(
+        Arguments.of(BriefField.TECH_STACK_REQUIREMENTS), Arguments.of(BriefField.DEADLINE_TEXT));
   }
 
   private static IncomingEvent.Text text(String value) {

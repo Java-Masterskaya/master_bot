@@ -67,6 +67,10 @@ app:
     token: ${ADMIN_TOKEN:}
   intake:
     token: ${INTAKE_TOKEN:}
+    rate-limit:
+      rps: ${INTAKE_RATE_LIMIT_RPS:10}
+      burst: ${INTAKE_RATE_LIMIT_BURST:20}
+    max-body-bytes: ${INTAKE_MAX_BODY_BYTES:65536}
   nats:
     url: ${NATS_URL:nats://localhost:4222}
   channels:

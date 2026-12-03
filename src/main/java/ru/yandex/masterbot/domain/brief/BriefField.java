@@ -4,18 +4,18 @@ import java.util.function.Predicate;
 
 /** Поля брифа в порядке вопросов диалога. */
 public enum BriefField {
-  TITLE("Как называется проект?", 3, 200),
-  CUSTOMER("Какая организация заказывает проект?", 2, 200),
-  DESCRIPTION("Что это за продукт и какую задачу он решает?", 30, 3000),
-  EXPECTED_RESULT("Что должно получиться на выходе (MVP)?", 10, 2000),
-  STACK(
+  PROJECT_NAME("Как называется проект?", 3, 200),
+  CUSTOMER_ORGANIZATION("Какая организация заказывает проект?", 2, 200),
+  PRODUCT_DESCRIPTION("Что это за продукт и какую задачу он решает?", 30, 3000),
+  EXPECTED_RESULT_MVP("Что должно получиться на выходе (MVP)?", 10, 2000),
+  TECH_STACK_REQUIREMENTS(
       "Какой стек или ограничения нужно учесть? Если их нет, напишите «нет».",
       "Укажите стек или напишите «нет».",
-      BriefField::allowsFreeText),
-  DEADLINES(
+      BriefField::hasText),
+  DEADLINE_TEXT(
       "Какие сроки или дедлайны нужно учесть?",
       "Укажите сроки в свободной форме.",
-      BriefField::allowsFreeText),
+      BriefField::hasText),
   CUSTOMER_CONTACT(
       "Как связаться с заказчиком?",
       "Укажите почту, телефон или контакт в мессенджере.",
@@ -53,11 +53,7 @@ public enum BriefField {
     return value != null && validator.test(value);
   }
 
-  private static boolean allowsFreeText(String value) {
-    return true;
-  }
-
   private static boolean hasText(String value) {
-    return !value.isBlank();
+    return value != null && !value.isBlank();
   }
 }

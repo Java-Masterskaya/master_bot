@@ -9,8 +9,8 @@ import ru.yandex.masterbot.adapter.persistence.entity.StatusHistoryEntity;
 import ru.yandex.masterbot.adapter.persistence.mapper.ApplicationMapper;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.StatusHistoryJpaRepository;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.domain.Application;
+import ru.yandex.masterbot.domain.requester.Requester;
 import ru.yandex.masterbot.port.ApplicationQuery;
 
 @Repository

@@ -13,18 +13,31 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import ru.yandex.masterbot.adapter.http.admin.ApplicationController;
 import ru.yandex.masterbot.adapter.http.admin.StatsController;
+import ru.yandex.masterbot.adapter.http.intake.IntakeApplicationMapper;
 import ru.yandex.masterbot.adapter.http.intake.IntakeController;
+import ru.yandex.masterbot.application.intake.IntakeApplicationService;
 
 @WebMvcTest(
     controllers = {ApplicationController.class, StatsController.class, IntakeController.class})
-@Import(SecurityConfig.class)
+@Import({
+  SecurityConfig.class,
+  IntakeTokenFilter.class,
+  AdminTokenFilter.class,
+  RateLimitFilter.class,
+  RequestSizeLimitFilter.class,
+  IntakeApplicationMapper.class
+})
 @TestPropertySource(
     properties = {
       "app.admin.token=" + SecurityRoutingTest.ADMIN_TOKEN,
-      "app.intake.token=" + SecurityRoutingTest.INTAKE_TOKEN
+      "app.intake.token=" + SecurityRoutingTest.INTAKE_TOKEN,
+      "app.intake.rate-limit.rps=1000",
+      "app.intake.rate-limit.burst=1000",
+      "app.intake.max-body-bytes=65536"
     })
 class SecurityRoutingTest {
 
@@ -32,6 +45,8 @@ class SecurityRoutingTest {
   static final String INTAKE_TOKEN = "intake-secret-token";
 
   @Autowired MockMvc mockMvc;
+
+  @MockitoBean IntakeApplicationService intakeApplicationService;
 
   /*
   Моки фильтров: контекст поднимается, но аутентификацию они не ставят.

@@ -124,40 +124,37 @@ CREATE TABLE applications (
     requester_name VARCHAR(255),
 
     -- -------------------------------------------------------------------------
-    -- Поля брифа
+    -- Данные брифа
     -- -------------------------------------------------------------------------
 
-    -- Цель проекта или задачи.
-    brief_goal TEXT,
+    -- Название проекта: 3–200 символов.
+    -- Обязательное поле.
+    project_name VARCHAR(200) NOT NULL,
 
-    -- Целевая аудитория.
-    brief_audience TEXT,
+    -- Организация-заказчик: 2–200 символов.
+    -- Обязательное поле.
+    customer_organization VARCHAR(200) NOT NULL,
 
-    -- Описание продукта или услуги.
-    brief_product TEXT,
+    -- Описание продукта и решаемой задачи: 30–3000 символов.
+    -- Обязательное поле.
+    product_description TEXT NOT NULL,
 
-    -- Подробное описание задачи.
-    brief_description TEXT,
+    -- Ожидаемый результат на выходе (MVP): 10–2000 символов.
+    -- Обязательное поле.
+    expected_result_mvp TEXT NOT NULL,
 
-    -- Дополнительные требования и ограничения.
-    brief_requirements TEXT,
+    -- Желаемый технологический стек и ограничения.
+    -- Свободный текст, значение «нет» допустимо.
+    -- Обязательное поле, не может состоять только из пробелов.
+    tech_stack_requirements TEXT NOT NULL,
 
-    -- Бюджет.
-    --
-    -- На первом этапе хранится текстом, поскольку пользователь может
-    -- указать диапазон, валюту или произвольное описание.
-    --
-    -- Например:
-    --   "от 50 000 рублей"
-    --   "1000-1500 USD"
-    brief_budget TEXT,
+    -- Сроки и дедлайны в свободной форме.
+    -- Обязательное поле, не может состоять только из пробелов.
+    deadline_text TEXT NOT NULL,
 
-    -- Желаемый срок выполнения.
-    --
-    -- TEXT позволяет сохранять как конкретную дату, так и свободную форму:
-    --   "до конца месяца"
-    --   "15 декабря"
-    brief_deadline TEXT,
+    -- Контакт заказчика: email, Telegram или телефон.
+    -- Обязательное поле, не может состоять только из пробелов.
+    customer_contact TEXT NOT NULL,
 
     -- -------------------------------------------------------------------------
     -- Исходные данные заявки
@@ -240,9 +237,39 @@ CREATE TABLE applications (
 
     -- Версия не может быть отрицательной.
     CONSTRAINT applications_version_non_negative
-        CHECK (version >= 0)
-);
+        CHECK (version >= 0),
 
+    -- Название проекта: от 3 до 200 символов.
+    CONSTRAINT chk_applications_project_name_length
+        CHECK (char_length(project_name) BETWEEN 3 AND 200),
+
+    -- Организация-заказчик: от 2 до 200 символов.
+    CONSTRAINT chk_applications_customer_organization_length
+        CHECK (char_length(customer_organization) BETWEEN 2 AND 200),
+
+    -- Описание продукта: от 30 до 3000 символов.
+    CONSTRAINT chk_applications_product_description_length
+        CHECK (char_length(product_description) BETWEEN 30 AND 3000),
+
+    -- Описание MVP: от 10 до 2000 символов.
+    CONSTRAINT chk_applications_expected_result_mvp_length
+        CHECK (char_length(expected_result_mvp) BETWEEN 10 AND 2000),
+
+    -- Технологический стек и ограничения не должны быть пустыми
+    -- (пробелы по краям не учитываются).
+    CONSTRAINT chk_applications_tech_stack_not_empty
+        CHECK (char_length(btrim(tech_stack_requirements)) > 0),
+
+    -- Сроки и дедлайны не должны быть пустыми
+    -- (пробелы по краям не учитываются).
+    CONSTRAINT chk_applications_deadline_text_not_empty
+        CHECK (char_length(btrim(deadline_text)) > 0),
+
+    -- Контакт заказчика не должен быть пустым
+    -- (пробелы по краям не учитываются).
+    CONSTRAINT chk_applications_customer_contact_not_empty
+        CHECK (char_length(btrim(customer_contact)) > 0)
+);
 
 -- -------------------------------------------------------------------------
 -- Индекс списка заявок
