@@ -7,10 +7,10 @@ import java.util.UUID;
 import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.adapter.persistence.entity.ApplicationEntity;
 import ru.yandex.masterbot.adapter.persistence.entity.StatusHistoryEntity;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.StatusChange;
 import ru.yandex.masterbot.domain.brief.Brief;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 @Component
 public class ApplicationMapper {
