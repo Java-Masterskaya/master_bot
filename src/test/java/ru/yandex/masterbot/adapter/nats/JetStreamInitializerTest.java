@@ -8,7 +8,6 @@ import io.nats.client.Nats;
 import io.nats.client.Options;
 import io.nats.client.api.ConsumerInfo;
 import io.nats.client.api.StreamInfo;
-import java.util.List;
 import org.junit.jupiter.api.Test;
 import org.springframework.test.context.TestPropertySource;
 import org.testcontainers.containers.GenericContainer;
@@ -57,10 +56,18 @@ class JetStreamInitializerTest {
     }
   }
 
-  private static AppProperties.Nats testProperties(String url) {
-    return new AppProperties.Nats(
-        url,
-        new AppProperties.Nats.Stream("EVAL", List.of("eval.requests.v1", "eval.results.v1")),
-        new AppProperties.Nats.Consumer("results", "eval.results.v1"));
+  private static AppProperties testProperties(String url) {
+    return new AppProperties(
+        null,
+        null,
+        null,
+        new AppProperties.Nats(
+            url,
+            new AppProperties.Nats.Stream(
+                "EVAL", java.util.List.of("eval.requests.v1", "eval.results.v1")),
+            new AppProperties.Nats.Consumer("results", "eval.results.v1")),
+        null,
+        null,
+        null);
   }
 }

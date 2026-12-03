@@ -78,9 +78,9 @@ app:
       subjects:
         - eval.requests.v1
         - eval.results.v1
-      consumer:
-        name: results
-        filter-subject: eval.results.v1
+    consumer:
+      name: results
+      filter-subject: eval.results.v1
   channels:
     telegram:
       enabled: ${TELEGRAM_ENABLED:false}

@@ -23,9 +23,9 @@ public class JetStreamInitializer {
   private final JetStreamManagement jsm;
   private final AppProperties.Nats config;
 
-  public JetStreamInitializer(JetStreamManagement jsm, AppProperties.Nats config) {
+  public JetStreamInitializer(JetStreamManagement jsm, AppProperties properties) {
     this.jsm = jsm;
-    this.config = config;
+    this.config = properties.nats();
   }
 
   @EventListener(ApplicationReadyEvent.class)
