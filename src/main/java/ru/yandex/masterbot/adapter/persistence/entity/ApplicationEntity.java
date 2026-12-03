@@ -17,10 +17,10 @@ import org.hibernate.annotations.Generated;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.generator.EventType;
 import org.hibernate.type.SqlTypes;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.domain.ApplicationStatus;
 import ru.yandex.masterbot.domain.brief.Brief;
 import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 /**
  * JPA-сущность заявки.

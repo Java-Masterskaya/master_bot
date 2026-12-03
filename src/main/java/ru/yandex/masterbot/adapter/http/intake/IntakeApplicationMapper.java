@@ -5,9 +5,9 @@ import java.util.Map;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.adapter.http.intake.dto.IntakeApplicationRequest;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.domain.brief.Brief;
 import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 @Component
 public class IntakeApplicationMapper {

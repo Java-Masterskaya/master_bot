@@ -22,7 +22,6 @@ import ru.yandex.masterbot.adapter.persistence.entity.IdempotencyEntity;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.IntakeIdempotencyJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.OutboxJpaRepository;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
 import ru.yandex.masterbot.application.intake.IntakeApplicationService;
@@ -30,6 +29,7 @@ import ru.yandex.masterbot.application.intake.IntakeIdempotencyStore;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.Brief;
 import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 

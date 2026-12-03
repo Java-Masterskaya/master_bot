@@ -33,6 +33,7 @@ import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.ApplicationStatus;
 import ru.yandex.masterbot.domain.IllegalStatusTransitionException;
 import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 

@@ -10,10 +10,10 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.Brief;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 @Service
 public class IntakeApplicationService {
