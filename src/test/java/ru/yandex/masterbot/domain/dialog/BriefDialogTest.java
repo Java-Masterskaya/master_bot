@@ -141,7 +141,7 @@ class BriefDialogTest {
     DialogResult editing = dialog.handle(review.newState(), text("3"), NEXT_TIME, capabilities);
 
     assertEquals(DialogPhase.EDITING, editing.newState().phase());
-    assertEquals(BriefField.DESCRIPTION, editing.newState().currentField());
+    assertEquals(BriefField.PRODUCT_DESCRIPTION, editing.newState().currentField());
 
     DialogResult updated =
         dialog.handle(
@@ -190,7 +190,7 @@ class BriefDialogTest {
             selection.newState(), button("edit_field", "v7:2"), NEXT_TIME, BUTTON_CAPABILITIES);
 
     assertEquals(DialogPhase.EDITING, editing.newState().phase());
-    assertEquals(BriefField.DESCRIPTION, editing.newState().currentField());
+    assertEquals(BriefField.PRODUCT_DESCRIPTION, editing.newState().currentField());
 
     String correctedAnswer = "Платформа для сбора, хранения и анализа отчётов.";
 
@@ -199,7 +199,7 @@ class BriefDialogTest {
 
     assertEquals(DialogPhase.REVIEW, updated.newState().phase());
     assertEquals(8, updated.newState().draftVersion());
-    assertEquals(correctedAnswer, updated.newState().answers().get(BriefField.DESCRIPTION));
+    assertEquals(correctedAnswer, updated.newState().answers().get(BriefField.PRODUCT_DESCRIPTION));
     assertTrue(
         updated.outgoingMessages().stream()
             .anyMatch(message -> message.text().contains("Сводка брифа")));
