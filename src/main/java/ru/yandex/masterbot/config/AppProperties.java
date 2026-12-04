@@ -6,6 +6,7 @@ import jakarta.validation.constraints.NotNull;
 import java.util.List;
 import org.jspecify.annotations.NonNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 /** Типизированные настройки сервиса, загружаемые из конфигурации приложения. */
@@ -77,7 +78,8 @@ public record AppProperties(
   }
 
   /** Общие настройки подключения к мессенджеру. */
-  public record Channel(boolean enabled, String baseUrl, String token, Mode mode) {
+  public record Channel(
+      boolean enabled, String baseUrl, String token, @DefaultValue("POLLING") Mode mode) {
     @Override
     public @NonNull String toString() {
       return "Channel[enabled="
