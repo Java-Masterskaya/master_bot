@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.NonNull;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
@@ -93,13 +94,14 @@ public class TelegramClient {
     }
   }
 
-  private RestClient createClient(String baseUrl, HttpClient httpClient, Duration timeout) {
+  private @NonNull RestClient createClient(
+      String baseUrl, HttpClient httpClient, Duration timeout) {
     JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
     factory.setReadTimeout(timeout);
     return RestClient.builder().baseUrl(baseUrl + "/bot" + token).requestFactory(factory).build();
   }
 
-  private <T> T execute(RestClient.RequestHeadersSpec<?> request, JavaType resultType) {
+  private <T> T execute(RestClient.@NonNull RequestHeadersSpec<?> request, JavaType resultType) {
     try {
       return request.exchange((httpRequest, response) -> {
         int status = response.getStatusCode().value();
@@ -151,6 +153,7 @@ public class TelegramClient {
     }
   }
 
+  @NonNull
   private TelegramApiException invalidResponse(int status) {
     return new TelegramApiException(
         TelegramApiException.Kind.INVALID_RESPONSE,
@@ -170,14 +173,14 @@ public class TelegramClient {
       String text,
       @JsonProperty("reply_markup") TelegramInlineKeyboardMarkup replyMarkup) {
     @Override
-    public String toString() {
+    public @NonNull String toString() {
       return "SendRequest[chatId=***, text=***, replyMarkup=***]";
     }
   }
 
   private record CallbackRequest(@JsonProperty("callback_query_id") String callbackQueryId) {
     @Override
-    public String toString() {
+    public @NonNull String toString() {
       return "CallbackRequest[callbackQueryId=***]";
     }
   }

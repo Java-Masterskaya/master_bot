@@ -1,0 +1,45 @@
+package ru.yandex.masterbot.config.channel;
+
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Configuration;
+import ru.yandex.masterbot.adapter.telegram.TelegramUpdateSource;
+import ru.yandex.masterbot.adapter.yandex360.YandexUpdateSource;
+import ru.yandex.masterbot.application.channel.ChannelCursorStore;
+import ru.yandex.masterbot.application.channel.ChannelPollingHealth;
+import ru.yandex.masterbot.application.channel.ChannelPollingLifecycle;
+import ru.yandex.masterbot.application.channel.IncomingEventProcessor;
+import ru.yandex.masterbot.config.AppProperties;
+import ru.yandex.masterbot.port.ChannelLock;
+
+@Configuration
+public class PollingConfiguration {
+
+  @Bean
+  @ConditionalOnProperty(prefix = "app.channels.telegram", name = "enabled", havingValue = "true")
+  public ChannelPollingLifecycle telegramPollingLifecycle(
+      TelegramUpdateSource source,
+      ChannelCursorStore cursorStore,
+      IncomingEventProcessor processor,
+      AppProperties.Polling properties,
+      ChannelLock channelLock,
+      ChannelPollingHealth pollingHealth) {
+
+    return new ChannelPollingLifecycle(
+        source, cursorStore, processor, properties, channelLock, pollingHealth);
+  }
+
+  @Bean
+  @ConditionalOnProperty(prefix = "app.channels.yandex360", name = "enabled", havingValue = "true")
+  public ChannelPollingLifecycle yandexPollingLifecycle(
+      YandexUpdateSource source,
+      ChannelCursorStore cursorStore,
+      IncomingEventProcessor processor,
+      AppProperties.Polling properties,
+      ChannelLock channelLock,
+      ChannelPollingHealth pollingHealth) {
+
+    return new ChannelPollingLifecycle(
+        source, cursorStore, processor, properties, channelLock, pollingHealth);
+  }
+}

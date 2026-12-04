@@ -35,6 +35,7 @@ JetStream и публикуется в чат менеджеров вместе 
 - [Конфигурация сборка и запуск](docs/build-and-run.md)
 - [Что сделать перед коммитом](docs/before-committing.md)
 - [Как сделать REBASE](docs/rebase-instruction.md)
+- [Тестирование](docs/testing.md)
 
 ---
 
@@ -225,9 +226,9 @@ curl -X POST https://masterbot.example/api/v1/intake/applications \
 | **ACCEPTED**  | ❌  | ❌        | ❌       | ❌       |
 | **REJECTED**  | ❌  | ❌        | ❌       | ❌       |
 
-## Сервис заявок и persistence-слой (DBA-02)
+### Сервис заявок и persistence-слой (DBA-02)
 
-### ApplicationService
+#### ApplicationService
 
 Реализован единый сервис `ApplicationService`, отвечающий за создание заявок и изменение их статусов. Сервис
 используется как единая точка входа для дальнейшей интеграции с HTTP API, ботом и другими каналами поступления
@@ -236,7 +237,7 @@ curl -X POST https://masterbot.example/api/v1/intake/applications \
 - `create(brief, source, requester)` — создание заявки.
 - `transition(id, target, actor, comment)` — изменение статуса заявки.
 
-### JPA и PostgreSQL
+#### JPA и PostgreSQL
 
 - `ApplicationEntity` — JPA-сущность заявки, соответствующая таблице `applications`.
 - `StatusHistoryEntity` — JPA-сущность истории статусов, соответствующая таблице `application_status_history`.
@@ -245,7 +246,7 @@ curl -X POST https://masterbot.example/api/v1/intake/applications \
 - JSONB-поля отображаются через Hibernate `@JdbcTypeCode(SqlTypes.JSON)`.
 - Hibernate работает в режиме `ddl-auto: validate`; структура БД определяется Flyway-миграциями.
 
-### Архитектура
+#### Архитектура
 
 Используется разделение на application-слой и persistence-адаптер:
 
@@ -258,7 +259,7 @@ curl -X POST https://masterbot.example/api/v1/intake/applications \
 ApplicationService не зависит напрямую от JPA, Entity или Spring Data Repository. Работа с persistence
 осуществляется через порт `ApplicationStore`.
 
-### Транзакционность и конкурентный доступ
+#### Транзакционность и конкурентный доступ
 
 - Создание заявки выполняется с сохранением данных брифа, источника и requester.
 - Смена статуса и запись в `application_status_history` выполняются в одной транзакции.
@@ -266,7 +267,7 @@ ApplicationService не зависит напрямую от JPA, Entity или 
 - Для обнаружения конкурентных изменений используется optimistic locking через `@Version`.
 - При параллельном изменении одной заявки конфликт версий предотвращает успешное сохранение обоих переходов.
 
-### Интеграционные тесты
+#### Интеграционные тесты
 
 `ApplicationServiceIntegrationTest` использует `SpringBootTest` и PostgreSQL через Testcontainers.
 
@@ -398,75 +399,29 @@ Intake-токен физически не может пройти admin-цепо
 - Все поля брифа заполняются до сохранения заявки; при создании через `ApplicationEntity.create(...)`
   значения берутся из `brief.answers()` по ключам `BriefField`.
 
-### Тестирование
+### Общий цикл опроса обновлений
 
-- **Flyway**: миграции БД управляются через Flyway.
-- **JUnit 5 + Spring Boot Test**: тесты используют Testcontainers.
+**Реализовано ядро обработки сообщений и интеграция с мессенджерами**
 
-#### Интеграционные тесты с Testcontainers
+- Реализована единая архитектура взаимодействия с мессенджерами через порты и адаптеры (`UpdateSource`, `MessengerSender`, `MessengerCapabilities`).
+- Добавлены адаптеры Telegram и Yandex 360 для получения и нормализации входящих событий.
+- Реализован общий `ChannelPollingLifecycle` на базе Spring `SmartLifecycle` и virtual threads.
+- Добавлена корректная остановка polling-потоков и обработка ошибок с экспоненциальным backoff и jitter.
+- Реализовано хранение курсоров каналов в PostgreSQL (`channel_cursor`).
+- Добавлена блокировка опроса каналов через PostgreSQL advisory locks для предотвращения параллельного polling несколькими экземплярами приложения.
+- Реализован Inbox для входящих событий:
+  - регистрация событий с `ON CONFLICT DO NOTHING`;
+  - защита от повторной обработки по составному ключу `(channel, update_id)`;
+  - блокировка записи при обработке через `SELECT FOR UPDATE`;
+  - атомарное выполнение регистрации, бизнес-логики и фиксации статуса.
+- Реализован `IncomingEventProcessor` с результатами `PROCESSED` и `RETRY_WAIT`.
+- Обеспечена обработка событий по принципу at-least-once: курсор продвигается только после успешной обработки всей пачки.
+- Добавлен Outbox для надёжного сохранения исходящих сообщений в рамках бизнес-транзакции.
+- Реализована идемпотентная запись исходящих сообщений по `idempotencyKey`.
+- Добавлен `ChannelRegistry` для централизованного доступа к адаптерам каналов.
+- Реализован мониторинг состояния polling через `ChannelPollingHealth` и `ChannelHealthIndicator`.
+- Добавлена конфигурация каналов, режимов работы и параметров polling через `AppProperties`.
+- Добавлена валидация обязательных настроек каналов и маскирование секретов в строковом представлении конфигурации.
+- Добавлены тесты конфигурации Telegram и Yandex 360, проверки обработки входящих событий, маскирования секретов и HTTP-взаимодействия с использованием WireMock.
+- Настроено форматирование Java-кода через Spotless.
 
-Настроена интеграционная тестовая среда на базе **Testcontainers**
-с использованием PostgreSQL (`postgres:16-alpine`).
-
-- Контейнер PostgreSQL запускается один раз на время работы тестового JVM.
-- Подключение к PostgreSQL автоматически настраивается Spring через `@ServiceConnection`.
-- Для тестов используется профиль `test`.
-- Flyway включён: миграции выполняются при запуске тестового контекста.
-- Hibernate работает в режиме `ddl-auto: validate`, проверяя соответствие JPA-сущностей реальной схеме БД.
-
-Это позволяет запускать интеграционные тесты на PostgreSQL с той же схемой, что используется приложением,
-без зависимости от локально установленной базы данных.
-
-#### Тесты стейт-машины
-
-Все 16 пар статусов покрыты `@CsvSource`; проверены терминальность, NPE,
-иммутабельность истории, обязательность `actor`. Тесты лежат в том же пакете, что и продакшн-классы.
-
-#### Тесты безопасности
-
-Два уровня:
-
-**`SecurityRoutingTest`** (`@WebMvcTest`) — быстрый срез, проверяет маршрутизацию цепочек и формат `401`:
-
-- запрос без токена → `401` + `ProblemDetail`;
-- intake-токен на admin-путь → `401`;
-- admin-токен на intake-путь → `401`;
-- открытые пути (Swagger, actuator) → не `401`;
-- произвольный путь вне `/api/v1/**` → `403`.
-
-**`TokenComparisonIntegrationTest`** (`@SpringBootTest` + Testcontainers) — интеграционный, проверяет реальное
-сравнение `MessageDigest.isEqual` в полном контексте с PostgreSQL:
-
-- admin-токен на admin-путь → security пройден;
-- intake-токен на admin-путь → `401`;
-- admin-токен на intake-путь → `401`;
-- intake-токен на intake-путь → security пройден (контрольный тест, чтобы не сломать «пустить» в погоне за «не
-  пустить»).
-
-Инфраструктура — `AbstractIntegrationTest` с singleton-контейнером PostgreSQL 16 (Testcontainers,
-`@ServiceConnection`), переиспользуемым между интеграционными тестами.
-
-#### Тестирование Yandex Messenger Bot API
-
-Реализованы тесты с использованием JUnit 5, WireMock и `ApplicationContextRunner`.
-
-**Тестирование `YandexClient`:**
-
-- Проверка успешного получения обновлений.
-- Проверка успешной отправки текстового сообщения.
-- Проверка обработки HTTP-ошибок.
-- Проверка обработки ответа API с `ok = false`.
-- Проверка HTTP-запросов, заголовков авторизации, query-параметров и JSON-тела.
-
-**Тестирование `RestClientConfiguration`:**
-
-- Проверка успешного создания Spring-бина `yandexRestClient`.
-- Проверка использования `baseUrl`, заданного через `AppProperties`.
-- Проверка передачи OAuth-токена в заголовке `Authorization`.
-- Проверка выполнения HTTP-запроса через настроенный `RestClient` с помощью WireMock.
-
-Для тестовых HTTP-запросов используется HTTP/1.1 через `JdkClientHttpRequestFactory`,
-чтобы избежать проблем совместимости HTTP/2 с WireMock.
-
-`ApplicationContextRunner` используется для изолированной проверки конфигурации
-без запуска полного Spring Boot-контекста и подключения к PostgreSQL или NATS.

@@ -5,6 +5,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Objects;
 import java.util.Queue;
+import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.IncomingEvent;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
 import ru.yandex.masterbot.port.MessengerCapabilities;
@@ -24,6 +25,11 @@ public class FakeMessenger
   private MessengerSendException sendFailure;
   private SendFailureKind sendFailureKind = SendFailureKind.PERMANENT;
   private long cursor;
+  private final Channel channel;
+
+  public FakeMessenger(Channel channel) {
+    this.channel = channel;
+  }
 
   public synchronized void addEvent(IncomingEvent event) {
     events.add(Objects.requireNonNull(event, "событие не должно быть null"));
@@ -85,6 +91,17 @@ public class FakeMessenger
   @Override
   public synchronized SendFailureKind classify(MessengerSendException exception) {
     Objects.requireNonNull(exception, "ошибка отправки не должна быть null");
-    return exception == sendFailure ? sendFailureKind : SendFailureKind.PERMANENT;
+    if (exception == sendFailure) {
+      return sendFailureKind;
+    }
+    // запасной вариант: то же сообщение — скорее всего, тот же сбой
+    return sendFailure != null && Objects.equals(exception.getMessage(), sendFailure.getMessage())
+        ? sendFailureKind
+        : SendFailureKind.PERMANENT;
+  }
+
+  @Override
+  public Channel channel() {
+    return channel;
   }
 }

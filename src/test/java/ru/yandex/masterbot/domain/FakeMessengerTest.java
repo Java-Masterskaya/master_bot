@@ -16,7 +16,7 @@ class FakeMessengerTest {
 
   @Test
   void processesIncomingTextAndRecordsReply() throws Exception {
-    FakeMessenger messenger = new FakeMessenger();
+    FakeMessenger messenger = new FakeMessenger(Channel.TELEGRAM);
     ChannelUserRef sender = new ChannelUserRef(Channel.TELEGRAM, "user-1", "chat-1", "Анна");
     IncomingEvent.Text event =
         new IncomingEvent.Text(Channel.TELEGRAM, "update-1", sender, "Хочу обсудить проект");
@@ -24,13 +24,15 @@ class FakeMessengerTest {
 
     UpdateSource.Batch batch = messenger.fetch("0");
     for (IncomingEvent incomingEvent : batch.events()) {
-      if (incomingEvent instanceof IncomingEvent.Text text) {
+      if (incomingEvent
+          instanceof
+          IncomingEvent.Text(Channel channel, String updateId, ChannelUserRef from, String text1)) {
         messenger.send(
             new OutgoingMessage(
-                new Target(text.channel(), text.from().chatId()),
-                "Получено: " + text.text(),
+                new Target(channel, from.chatId()),
+                "Получено: " + text1,
                 List.of(),
-                "reply-" + text.updateId()));
+                "reply-" + updateId));
       }
     }
 
