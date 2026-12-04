@@ -303,42 +303,74 @@ public class BriefDialog {
 
   private List<OutgoingMessage> splitSummary(DialogState state, int maxTextLength) {
     List<OutgoingMessage> messages = new ArrayList<>();
-    String header = "Сводка брифа:\n\n";
-    StringBuilder currentChunk = new StringBuilder(header);
+    StringBuilder currentChunk = new StringBuilder();
 
-    if (header.length() > maxTextLength) {
-      throw new IllegalArgumentException("Лимит сообщения слишком мал для заголовка сводки");
-    }
+    appendTextInChunks(messages, currentChunk, "Сводка брифа:\n\n", state.target(), maxTextLength);
 
     for (BriefField field : BriefField.values()) {
       String fieldBlock = summaryField(field, state.answers().get(field));
+      int fieldLength = codePointLength(fieldBlock);
+      int currentLength = codePointLength(currentChunk.toString());
+      String separator = currentChunk.isEmpty() ? "" : "\n\n";
 
-      if (fieldBlock.length() > maxTextLength) {
-        throw new IllegalArgumentException(
-            "Поле %s превышает максимальную длину сообщения".formatted(field.name()));
+      if (fieldLength > maxTextLength) {
+        addChunk(messages, currentChunk, state.target());
+        appendTextInChunks(messages, currentChunk, fieldBlock, state.target(), maxTextLength);
+        continue;
       }
 
-      String separator =
-          currentChunk.length() > 0 && !currentChunk.toString().equals(header) ? "\n\n" : "";
-
-      if (currentChunk.length() + separator.length() + fieldBlock.length() > maxTextLength) {
-        if (currentChunk.toString().equals(header)) {
-          throw new IllegalArgumentException(
-              "Первое поле вместе с заголовком превышает максимальную длину сообщения");
-        }
-
-        messages.add(message(state.target(), currentChunk.toString()));
-        currentChunk = new StringBuilder(fieldBlock);
+      if (currentLength + codePointLength(separator) + fieldLength > maxTextLength) {
+        addChunk(messages, currentChunk, state.target());
+        currentChunk.append(fieldBlock);
       } else {
         currentChunk.append(separator).append(fieldBlock);
       }
     }
 
-    if (!currentChunk.isEmpty()) {
-      messages.add(message(state.target(), currentChunk.toString()));
-    }
-
+    addChunk(messages, currentChunk, state.target());
     return messages;
+  }
+
+  private void appendTextInChunks(
+      List<OutgoingMessage> messages,
+      StringBuilder currentChunk,
+      String text,
+      Target target,
+      int maxTextLength) {
+
+    int offset = 0;
+
+    while (offset < text.length()) {
+      int currentLength = codePointLength(currentChunk.toString());
+      int available = maxTextLength - currentLength;
+
+      if (available == 0) {
+        addChunk(messages, currentChunk, target);
+        continue;
+      }
+
+      int remaining = codePointLength(text.substring(offset));
+      int count = Math.min(available, remaining);
+      int end = text.offsetByCodePoints(offset, count);
+
+      currentChunk.append(text, offset, end);
+      offset = end;
+
+      if (offset < text.length()) {
+        addChunk(messages, currentChunk, target);
+      }
+    }
+  }
+
+  private void addChunk(List<OutgoingMessage> messages, StringBuilder currentChunk, Target target) {
+    if (!currentChunk.isEmpty()) {
+      messages.add(message(target, currentChunk.toString()));
+      currentChunk.setLength(0);
+    }
+  }
+
+  private int codePointLength(String value) {
+    return value.codePointCount(0, value.length());
   }
 
   private OutgoingMessage fieldSelectionMessage(

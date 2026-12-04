@@ -168,12 +168,50 @@ class BriefDialogTest {
     assertTrue(summary.outgoingMessages().size() > 1);
 
     for (var message : summary.outgoingMessages()) {
-      assertTrue(
-          message.text().length() <= capabilities.maxTextLength(),
-          "Сообщение превышает лимит: " + message.text().length());
+      int length = message.text().codePointCount(0, message.text().length());
+      assertTrue(length <= capabilities.maxTextLength(), "Сообщение превышает лимит: " + length);
     }
 
     assertFalse(summary.outgoingMessages().getLast().buttons().isEmpty());
+  }
+
+  @Test
+  void splitsOversizedFieldByUnicodeCodePoints() {
+    MessengerCapabilities capabilities = new MessengerCapabilities(100, true);
+    String longAnswer = "😀".repeat(3000);
+
+    List<String> answers =
+        List.of(
+            "Отчёты",
+            "Команда",
+            "Сервис для сбора и анализа отчётов по проектам.",
+            "Панель с отчётами",
+            longAnswer,
+            "Один месяц",
+            "user@example.org");
+
+    DialogState state = initialState;
+    DialogResult result = null;
+
+    for (String answer : answers) {
+      result = dialog.handle(state, text(answer), NEXT_TIME, capabilities);
+      state = result.newState();
+    }
+
+    assertNotNull(result);
+    assertEquals(DialogPhase.REVIEW, result.newState().phase());
+    assertTrue(result.outgoingMessages().size() > 1);
+
+    for (var message : result.outgoingMessages()) {
+      int length = message.text().codePointCount(0, message.text().length());
+      assertTrue(length <= capabilities.maxTextLength());
+    }
+
+    String combinedText =
+        String.join("", result.outgoingMessages().stream().map(message -> message.text()).toList());
+
+    assertTrue(combinedText.contains(longAnswer));
+    assertFalse(result.outgoingMessages().getLast().buttons().isEmpty());
   }
 
   @Test
