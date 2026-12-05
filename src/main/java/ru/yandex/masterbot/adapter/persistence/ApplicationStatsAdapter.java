@@ -9,7 +9,6 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.domain.ApplicationStatus;
 import ru.yandex.masterbot.port.ApplicationStatsQuery;
 
 @Repository
@@ -25,9 +24,6 @@ public class ApplicationStatsAdapter implements ApplicationStatsQuery {
   @Transactional(readOnly = true, isolation = Isolation.REPEATABLE_READ)
   public Stats read(Instant asOf) {
     Map<String, Long> byStatus = new LinkedHashMap<>();
-    for (ApplicationStatus status : ApplicationStatus.values()) {
-      byStatus.put(status.name(), 0L);
-    }
     Map<String, Long> bySource = new LinkedHashMap<>();
     jdbc.sql(
             """

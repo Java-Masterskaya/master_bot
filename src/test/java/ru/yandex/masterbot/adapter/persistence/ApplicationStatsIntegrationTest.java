@@ -30,7 +30,7 @@ class ApplicationStatsIntegrationTest extends AbstractIntegrationTest {
     var stats = statsQuery.read(Instant.parse("2026-11-29T12:00:00Z"));
     assertThat(stats.byStatus())
         .containsEntry("NEW", 1L)
-        .containsEntry("IN_REVIEW", 0L)
+        .doesNotContainKey("IN_REVIEW")
         .containsEntry("ACCEPTED", 1L)
         .containsEntry("REJECTED", 1L);
     assertThat(stats.bySource()).containsEntry("LANDING", 2L).containsEntry("TELEGRAM", 1L);
