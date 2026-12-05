@@ -96,7 +96,7 @@ def test_failed_evaluation_stage_is_degraded_without_leaking_provider_error():
         "code": "EvaluationResponse",
         "message": "RuntimeError",
     }
-    assert result.usage.promptTokens == 9
+    assert result.usage.promptTokens == 3
     assert result.responseDraft is None
     validate_contract("eval.results.v1.json", result)
 

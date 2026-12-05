@@ -125,8 +125,9 @@ def evaluate(request: EvaluationRequest, llm_factory=create_llm) -> EvaluationRe
                     module.__name__,
                     perf_counter() - stage_start,
                 )
-            if module in (StructuringModule, EvaluationModule):
-                failed |= len(errors) > previous_error_count
+            if module in (StructuringModule, EvaluationModule) and len(errors) > previous_error_count:
+                failed = True
+                break
 
     return EvaluationResult(
         jobId=request.jobId,
