@@ -8,7 +8,9 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
+import ru.yandex.masterbot.adapter.yandex360.YandexUpdateSource;
 import ru.yandex.masterbot.adapter.yandex360.client.YandexClient;
+import ru.yandex.masterbot.domain.channel.Channel;
 
 class YandexClientConfigTest {
 
@@ -96,6 +98,26 @@ class YandexClientConfigTest {
                 .hasFailed()
                 .getFailure()
                 .hasStackTraceContaining("app.channels.yandex360.base-url is required"));
+  }
+
+  @Test
+  void startsContextWithEnabledYandexChannel() {
+    runner
+        .withPropertyValues(
+            "app.channels.yandex360.enabled=true",
+            "app.channels.yandex360.token=test-token",
+            "app.channels.yandex360.base-url=https://api.example.test",
+            "app.channels.yandex360.mode=WEBHOOK")
+        .withUserConfiguration(YandexUpdateSource.class)
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context).hasSingleBean(YandexClient.class);
+          assertThat(context).hasBean("yandexRestClient");
+          assertThat(context).hasSingleBean(YandexUpdateSource.class);
+
+          assertThat(context.getBean(YandexUpdateSource.class).channel())
+              .isEqualTo(Channel.YANDEX360);
+        });
   }
 
   @Configuration(proxyBeanMethods = false)
