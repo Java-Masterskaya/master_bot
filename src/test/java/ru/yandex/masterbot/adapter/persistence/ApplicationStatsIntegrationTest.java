@@ -7,11 +7,13 @@ import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.port.ApplicationStatsQuery;
 
 @Transactional
+@TestPropertySource(properties = "spring.datasource.hikari.pool-name=application-stats-test")
 class ApplicationStatsIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbc;
@@ -48,8 +50,12 @@ class ApplicationStatsIntegrationTest extends AbstractIntegrationTest {
     UUID id = UUID.randomUUID();
     jdbc.update(
         """
-        INSERT INTO applications (id, source, status, created_at)
-        VALUES (?, ?, ?, ?::timestamptz)
+        INSERT INTO applications (
+          id, source, status, created_at, project_name, customer_organization, product_description,
+          expected_result_mvp, tech_stack_requirements, deadline_text, customer_contact)
+        VALUES (?, ?, ?, ?::timestamptz, 'Dashboard', 'Example team',
+                'Reporting dashboard for the example team.', 'Reporting dashboard',
+                'Java', 'One month', 'test@example.org')
         """,
         id,
         source,
