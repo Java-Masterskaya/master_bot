@@ -1,5 +1,6 @@
 plugins {
     java
+    `java-test-fixtures`
     id("org.springframework.boot") version "3.5.16"
     id("io.spring.dependency-management") version "1.1.7"
     id("com.diffplug.spotless") version "8.11.0"
@@ -46,16 +47,26 @@ dependencies {
     // SpringDoc OpenAPI
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.9.1")
 
+    //Rate limiting
+    implementation("com.bucket4j:bucket4j_jdk17-core:8.22.0")
+
+    // NATS JetStream
+    implementation("io.nats:jnats:2.26.4")
+
     // Тестирование
+    testImplementation(testFixtures(project(":")))
     testImplementation("org.springframework.boot:spring-boot-starter-test")
     testImplementation("org.springframework.security:spring-security-test")
     testImplementation("com.tngtech.archunit:archunit-junit5:1.5.1")
+    testImplementation("org.wiremock:wiremock-standalone:3.13.2")
     testImplementation("com.networknt:json-schema-validator:1.5.6")
     testImplementation("com.fasterxml.jackson.core:jackson-databind")
 }
 
 tasks.withType<Test> {
     useJUnitPlatform()
+    // Логирование JDK до инициализации HttpClient для проверки отсутствия утечек чувствительных данных
+    systemProperty("jdk.httpclient.HttpClient.log", "requests")
 }
 
 spotless {

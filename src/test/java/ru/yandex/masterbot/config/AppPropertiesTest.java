@@ -27,7 +27,9 @@ class AppPropertiesTest {
   void enabledChannelsRequireTheirOwnToken() {
     for (String channel : new String[] {"telegram", "yandex360"}) {
       runner
-          .withPropertyValues("app.channels." + channel + ".enabled=true")
+          .withPropertyValues(
+              "app.channels." + channel + ".enabled=true",
+              "app.channels." + channel + ".base-url=https://example.com")
           .run(context -> {
             assertThat(context).hasFailed();
             assertThat(context.getStartupFailure())
@@ -43,6 +45,7 @@ class AppPropertiesTest {
             "app.channels.telegram.enabled=true",
             "app.channels.telegram.token=telegram-secret",
             "app.channels.telegram.mode=polling",
+            "app.channels.telegram.base-url=https://api.telegram.org",
             "app.channels.yandex360.token=yandex-secret")
         .run(context -> {
           assertThat(context).hasNotFailed();
@@ -51,6 +54,21 @@ class AppPropertiesTest {
               .doesNotContain(
                   "db-secret", "admin-secret", "intake-secret", "telegram-secret", "yandex-secret");
         });
+  }
+
+  @Test
+  void enabledChannelsRequireTheirOwnBaseUrl() {
+    for (String channel : new String[] {"telegram", "yandex360"}) {
+      runner
+          .withPropertyValues(
+              "app.channels." + channel + ".enabled=true",
+              "app.channels." + channel + ".token=test-token")
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure())
+                .hasStackTraceContaining("app.channels." + channel + ".base-url is required");
+          });
+    }
   }
 
   @Configuration(proxyBeanMethods = false)
