@@ -197,7 +197,7 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
     while (running.get() && !Thread.currentThread().isInterrupted()) {
       try {
         // Cursor читаем после получения блокировки.
-        String cursor = cursorStore.get(channel);
+        String cursor = Objects.requireNonNullElse(cursorStore.get(channel), "");
 
         UpdateSource.Batch batch = source.fetch(cursor);
 
