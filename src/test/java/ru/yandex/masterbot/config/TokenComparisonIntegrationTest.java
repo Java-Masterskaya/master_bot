@@ -27,7 +27,7 @@ class TokenComparisonIntegrationTest extends AbstractIntegrationTest {
   void adminToken_onStats_passesSecurity() throws Exception {
     mockMvc
         .perform(get("/api/v1/stats").header("Authorization", "Bearer " + ADMIN_TOKEN))
-        .andExpect(status().isNotImplemented()); // 501 — значит security пройден
+        .andExpect(status().isOk());
   }
 
   @Test
