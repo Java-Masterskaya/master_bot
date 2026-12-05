@@ -2,6 +2,7 @@ package ru.yandex.masterbot.adapter.http.admin;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -11,9 +12,11 @@ import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import ru.yandex.masterbot.adapter.http.error.GlobalExceptionHandler;
 import ru.yandex.masterbot.config.SecurityConfig;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 
 @WebMvcTest(ApplicationController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
@@ -24,6 +27,7 @@ class ApplicationControllerTest {
   private static final String ADMIN_TOKEN = "admin-secret-token";
 
   @Autowired private MockMvc mockMvc;
+  @MockitoBean private ApplicationDetailsQuery applicationDetails;
 
   @Test
   void getApplicationsReturnsNotImplemented() throws Exception {
@@ -91,11 +95,13 @@ class ApplicationControllerTest {
   }
 
   @Test
-  void getApplicationReturnsNotImplemented() throws Exception {
+  void missingApplicationReturnsProblemDetail() throws Exception {
     mockMvc
         .perform(
             get("/api/v1/applications/550e8400-e29b-41d4-a716-446655440000")
                 .header("Authorization", "Bearer " + ADMIN_TOKEN))
-        .andExpect(status().isNotImplemented());
+        .andExpect(status().isNotFound())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(404));
   }
 }
