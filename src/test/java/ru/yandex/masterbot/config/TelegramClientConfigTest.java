@@ -74,6 +74,20 @@ class TelegramClientConfigTest {
                 .hasStackTraceContaining("app.channels.telegram.token is required"));
   }
 
+  @Test
+  void startsContextWithEnabledTelegramChannel() {
+    runner
+        .withPropertyValues(
+            "app.channels.telegram.enabled=true",
+            "app.channels.telegram.token=telegram-test-token",
+            "app.channels.telegram.base-url=https://api.telegram.org",
+            "app.channels.telegram.mode=WEBHOOK")
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          assertThat(context).hasSingleBean(TelegramClient.class);
+        });
+  }
+
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties(AppProperties.class)
   static class PropertiesConfiguration {}

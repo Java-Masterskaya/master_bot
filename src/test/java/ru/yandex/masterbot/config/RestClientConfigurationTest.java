@@ -53,7 +53,7 @@ class RestClientConfigurationTest {
 
     ApplicationContextRunner runner =
         new ApplicationContextRunner()
-            .withUserConfiguration(PropertiesConfiguration.class, RestClientConfiguration.class)
+            .withUserConfiguration(PropertiesConfiguration.class, YandexClientConfig.class)
             .withBean(RestClient.Builder.class, RestClient::builder)
             .withPropertyValues(
                 // Database
@@ -70,13 +70,12 @@ class RestClientConfigurationTest {
 
                 // Telegram disabled
                 "app.channels.telegram.enabled=false",
-                "app.channels.telegram.base-url=https://api.telegram.org",
 
                 // Yandex360 enabled
                 "app.channels.yandex360.enabled=true",
                 "app.channels.yandex360.base-url=" + wireMockServer.baseUrl() + "/bot/v1",
                 "app.channels.yandex360.token=" + TOKEN,
-                "app.channels.yandex360.mode=polling",
+                "app.channels.yandex360.mode=WEBHOOK",
 
                 // Polling
                 "app.polling.initial-backoff=1s",
