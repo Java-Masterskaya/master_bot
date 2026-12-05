@@ -21,15 +21,25 @@ import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationDetailsResponse;
 import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationListResponse;
 import ru.yandex.masterbot.adapter.http.admin.dto.TransitionRequest;
+import ru.yandex.masterbot.adapter.http.admin.dto.TransitionResponse;
+import ru.yandex.masterbot.application.application.ApplicationService;
+import ru.yandex.masterbot.domain.ApplicationStatus;
 
 /** HTTP-контроллер административных операций с заявками. */
 @RestController
 @RequestMapping("/api/v1/applications")
 @Tag(name = "Applications", description = "Управление заявками")
 public class ApplicationController {
+
+  private final ApplicationService applicationService;
+
+  public ApplicationController(ApplicationService applicationService) {
+    this.applicationService = applicationService;
+  }
 
   @GetMapping("/{id}")
   @Operation(
@@ -122,7 +132,11 @@ public class ApplicationController {
       summary = "Изменить статус заявки",
       description = "Принимает целевой статус и комментарий. Актор передаётся в заголовке X-Actor.")
   @ApiResponses({
-    @ApiResponse(responseCode = "200", description = "Статус изменён или уже установлен"),
+    @ApiResponse(
+        responseCode = "200",
+        description = "Статус изменён или уже установлен",
+        content = @Content(schema = @Schema(implementation = TransitionResponse.class))),
+    @ApiResponse(responseCode = "400", description = "Некорректный заголовок X-Actor"),
     @ApiResponse(
         responseCode = "401",
         description = "Отсутствует или неверный токен администратора",
@@ -135,20 +149,28 @@ public class ApplicationController {
     @ApiResponse(
         responseCode = "422",
         description = "Недопустимый переход или ошибки валидации",
-        content = @Content),
-    @ApiResponse(
-        responseCode = "501",
-        description = "Заглушка: реализация бизнес-логики ещё не выполнена",
         content = @Content)
   })
-  public ResponseEntity<Void> transition(
+  public ResponseEntity<TransitionResponse> transition(
       @Parameter(description = "UUID заявки", in = ParameterIn.PATH) @PathVariable UUID id,
       @Parameter(description = "Актор, инициирующий переход", in = ParameterIn.HEADER)
-          @RequestHeader(value = "X-Actor", required = false)
+          @RequestHeader("X-Actor")
           String actor,
       @Valid @RequestBody TransitionRequest request) {
 
-    return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    String normalizedActor = actor.strip();
+    if (normalizedActor.isEmpty()
+        || normalizedActor.codePointCount(0, normalizedActor.length()) > 255) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Некорректный заголовок X-Actor");
+    }
+    var changed =
+        applicationService.transition(
+            id,
+            ApplicationStatus.valueOf(request.status().name()),
+            normalizedActor,
+            request.comment());
+    return ResponseEntity.ok(
+        new TransitionResponse(changed.id(), changed.status(), changed.version()));
   }
 
   @PostMapping("/{id}/evaluations")

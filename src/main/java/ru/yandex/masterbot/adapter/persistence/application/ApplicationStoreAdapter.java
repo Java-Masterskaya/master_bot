@@ -14,6 +14,7 @@ import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaReposito
 import ru.yandex.masterbot.adapter.persistence.repository.StatusHistoryJpaRepository;
 import ru.yandex.masterbot.application.Brief;
 import ru.yandex.masterbot.application.Requester;
+import ru.yandex.masterbot.application.application.ApplicationStatusNotifications;
 import ru.yandex.masterbot.application.application.ApplicationStore;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.ApplicationStatus;
@@ -24,14 +25,17 @@ public class ApplicationStoreAdapter implements ApplicationStore {
   private final ApplicationJpaRepository applicationRepository;
   private final StatusHistoryJpaRepository historyRepository;
   private final ApplicationMapper mapper;
+  private final ApplicationStatusNotifications notifications;
 
   public ApplicationStoreAdapter(
       ApplicationJpaRepository applicationRepository,
       StatusHistoryJpaRepository historyRepository,
-      ApplicationMapper mapper) {
+      ApplicationMapper mapper,
+      ApplicationStatusNotifications notifications) {
     this.applicationRepository = applicationRepository;
     this.historyRepository = historyRepository;
     this.mapper = mapper;
+    this.notifications = notifications;
   }
 
   @Override
@@ -59,11 +63,14 @@ public class ApplicationStoreAdapter implements ApplicationStore {
         historyRepository.findByApplicationIdInOrderByCreatedAtAsc(List.of(id));
 
     Application application = mapper.toDomain(entity, history);
+    if (application.status() == target) {
+      return application;
+    }
 
     Instant now = Instant.now();
 
     // Проверяем допустимость перехода средствами доменной модели.
-    application.changeStatus(target, actor, comment, now);
+    Application changed = application.changeStatus(target, actor, comment, now);
 
     entity.changeStatus(target, now);
     ApplicationEntity savedEntity = applicationRepository.saveAndFlush(entity);
@@ -72,6 +79,14 @@ public class ApplicationStoreAdapter implements ApplicationStore {
         new StatusHistoryEntity(entity, application.status(), target, actor, comment, now);
 
     historyRepository.saveAndFlush(historyEntry);
+
+    notifications.enqueue(
+        changed,
+        new Requester(
+            entity.getRequesterChannel(),
+            entity.getRequesterUserId(),
+            entity.getRequesterChatId(),
+            entity.getRequesterName()));
 
     List<StatusHistoryEntity> updatedHistory =
         historyRepository.findByApplicationIdInOrderByCreatedAtAsc(List.of(id));
