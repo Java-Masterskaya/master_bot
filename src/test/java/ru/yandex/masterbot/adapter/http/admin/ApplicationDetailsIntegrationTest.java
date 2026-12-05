@@ -26,8 +26,12 @@ class ApplicationDetailsIntegrationTest extends AbstractIntegrationTest {
     UUID id = UUID.randomUUID();
     jdbc.update(
         """
-        INSERT INTO applications (id, source, brief_goal, brief_description, raw_payload, status)
-        VALUES (?, 'LANDING', 'Automate reporting', 'Stored description',
+        INSERT INTO applications (
+          id, source, project_name, customer_organization, product_description,
+          expected_result_mvp, tech_stack_requirements, deadline_text, customer_contact,
+          raw_payload, status)
+        VALUES (?, 'LANDING', 'Dashboard', 'Example team', 'Stored description of the dashboard.',
+                'Reporting dashboard', 'Java', 'One month', 'test@example.org',
                 '{"title":"Dashboard","meta":{"optional":null}}'::jsonb, 'IN_REVIEW')
         """,
         id);
@@ -48,8 +52,8 @@ class ApplicationDetailsIntegrationTest extends AbstractIntegrationTest {
         .andExpect(jsonPath("$.source").value("LANDING"))
         .andExpect(jsonPath("$.requester").value(nullValue()))
         .andExpect(jsonPath("$.brief.title").value("Dashboard"))
-        .andExpect(jsonPath("$.brief.goal").value("Automate reporting"))
-        .andExpect(jsonPath("$.brief.description").value("Stored description"))
+        .andExpect(jsonPath("$.brief.expectedResult").value("Reporting dashboard"))
+        .andExpect(jsonPath("$.brief.description").value("Stored description of the dashboard."))
         .andExpect(jsonPath("$.rawPayload.meta.optional").value(nullValue()))
         .andExpect(jsonPath("$.statusHistory[0].fromStatus").value(nullValue()))
         .andExpect(jsonPath("$.statusHistory[0].toStatus").value("NEW"))

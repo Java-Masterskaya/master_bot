@@ -1,6 +1,7 @@
 package ru.yandex.masterbot.adapter.persistence;
 
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import org.springframework.data.domain.PageRequest;
@@ -12,9 +13,10 @@ import ru.yandex.masterbot.adapter.persistence.entity.StatusHistoryEntity;
 import ru.yandex.masterbot.adapter.persistence.mapper.ApplicationMapper;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.StatusHistoryJpaRepository;
-import ru.yandex.masterbot.application.Brief;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.domain.Application;
+import ru.yandex.masterbot.domain.brief.Brief;
+import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.requester.Requester;
 import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 import ru.yandex.masterbot.port.ApplicationQuery;
 
@@ -53,13 +55,14 @@ public class ApplicationQueryAdapter implements ApplicationQuery, ApplicationDet
                       entity.getRequesterName());
           Brief brief =
               new Brief(
-                  entity.getBriefGoal(),
-                  entity.getBriefAudience(),
-                  entity.getBriefProduct(),
-                  entity.getBriefDescription(),
-                  entity.getBriefRequirements(),
-                  entity.getBriefBudget(),
-                  entity.getBriefDeadline());
+                  Map.of(
+                      BriefField.PROJECT_NAME, entity.getProjectName(),
+                      BriefField.CUSTOMER_ORGANIZATION, entity.getCustomerOrganization(),
+                      BriefField.PRODUCT_DESCRIPTION, entity.getProductDescription(),
+                      BriefField.EXPECTED_RESULT_MVP, entity.getExpectedResultMvp(),
+                      BriefField.TECH_STACK_REQUIREMENTS, entity.getTechStackRequirements(),
+                      BriefField.DEADLINE_TEXT, entity.getDeadlineText(),
+                      BriefField.CUSTOMER_CONTACT, entity.getCustomerContact()));
           List<HistoryEntry> history =
               historyRepository.findByApplicationIdOrderByCreatedAtAscIdAsc(id).stream()
                   .map(entry ->

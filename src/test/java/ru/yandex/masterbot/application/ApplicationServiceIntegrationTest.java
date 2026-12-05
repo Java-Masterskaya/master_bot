@@ -10,6 +10,7 @@ import static org.mockito.Mockito.doAnswer;
 
 import jakarta.persistence.OptimisticLockException;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
@@ -31,6 +32,8 @@ import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.ApplicationStatus;
 import ru.yandex.masterbot.domain.IllegalStatusTransitionException;
+import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 
@@ -48,19 +51,40 @@ class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
     applicationRepository.deleteAll();
   }
 
+  /**
+   * Тестовый бриф с валидными значениями по всем полям.
+   *
+   * <p>Значения подобраны так, чтобы проходить CHECK-ограничения миграции: project_name 3–200,
+   * customer_organization 2–200, product_description 30–3000, expected_result_mvp 10–2000,
+   * tech_stack_requirements / deadline_text / customer_contact — непустые.
+   */
+  private static ru.yandex.masterbot.domain.brief.Brief sampleBrief() {
+    return new ru.yandex.masterbot.domain.brief.Brief(
+        Map.of(
+            BriefField.PROJECT_NAME,
+            "Разработать CRM",
+            BriefField.CUSTOMER_ORGANIZATION,
+            "Отдел продаж",
+            BriefField.PRODUCT_DESCRIPTION,
+            "CRM-система для автоматизации обработки заявок отдела продаж",
+            BriefField.EXPECTED_RESULT_MVP,
+            "MVP: учёт заявок и базовая воронка продаж",
+            BriefField.TECH_STACK_REQUIREMENTS,
+            "Интеграция с телефонией",
+            BriefField.DEADLINE_TEXT,
+            "3 месяца",
+            BriefField.CUSTOMER_CONTACT,
+            "ivan@example.com"));
+  }
+
+  private static Requester sampleRequester() {
+    return new Requester("TELEMOST", "user-123", "chat-456", "Иван");
+  }
+
   @Test
   void createApplicationPersistsApplicationWithGeneratedNumber() {
-    Brief brief =
-        new Brief(
-            "Разработать CRM",
-            "Отдел продаж",
-            "CRM-система",
-            "Автоматизация обработки заявок",
-            "Интеграция с телефонией",
-            "500000 рублей",
-            "3 месяца");
-
-    Requester requester = new Requester("TELEMOST", "user-123", "chat-456", "Иван");
+    ru.yandex.masterbot.domain.brief.Brief brief = sampleBrief();
+    Requester requester = sampleRequester();
 
     Application application = applicationService.create(brief, "TELEMOST", requester);
 
@@ -77,27 +101,27 @@ class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
     assertEquals(ApplicationStatus.NEW, savedEntity.getStatus());
     assertEquals(0L, savedEntity.getVersion());
 
-    assertEquals("Разработать CRM", savedEntity.getBriefGoal());
-    assertEquals("Отдел продаж", savedEntity.getBriefAudience());
-    assertEquals("CRM-система", savedEntity.getBriefProduct());
+    // Поля брифа, соответствующие колонкам миграции.
+    assertEquals("Разработать CRM", savedEntity.getProjectName());
+    assertEquals("Отдел продаж", savedEntity.getCustomerOrganization());
+    assertEquals(
+        "CRM-система для автоматизации обработки заявок отдела продаж",
+        savedEntity.getProductDescription());
+    assertEquals("MVP: учёт заявок и базовая воронка продаж", savedEntity.getExpectedResultMvp());
+    assertEquals("Интеграция с телефонией", savedEntity.getTechStackRequirements());
+    assertEquals("3 месяца", savedEntity.getDeadlineText());
+    assertEquals("ivan@example.com", savedEntity.getCustomerContact());
+
+    // Данные инициатора.
     assertEquals("user-123", savedEntity.getRequesterUserId());
     assertEquals("chat-456", savedEntity.getRequesterChatId());
+    assertEquals("Иван", savedEntity.getRequesterName());
   }
 
   @Test
   void transitionApplicationUpdatesStatusAndCreatesHistory() {
     Application application =
-        applicationService.create(
-            new Brief(
-                "Разработать CRM",
-                "Отдел продаж",
-                "CRM-система",
-                "Автоматизация обработки заявок",
-                "Интеграция с телефонией",
-                "500000 рублей",
-                "3 месяца"),
-            "TELEMOST",
-            new Requester("TELEMOST", "user-123", "chat-456", "Иван"));
+        applicationService.create(sampleBrief(), "TELEMOST", sampleRequester());
 
     Application changedApplication =
         applicationService.transition(
@@ -120,7 +144,7 @@ class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 
     assertEquals(1, history.size());
 
-    var historyEntry = history.get(0);
+    var historyEntry = history.getFirst();
 
     assertEquals(ApplicationStatus.NEW, historyEntry.getOldStatus());
     assertEquals(ApplicationStatus.IN_REVIEW, historyEntry.getNewStatus());
@@ -132,17 +156,7 @@ class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
   @Test
   void transitionToInvalidStatusDoesNotChangeApplicationOrCreateHistory() {
     Application application =
-        applicationService.create(
-            new Brief(
-                "Разработать CRM",
-                "Отдел продаж",
-                "CRM-система",
-                "Автоматизация обработки заявок",
-                "Интеграция с телефонией",
-                "500000 рублей",
-                "3 месяца"),
-            "TELEMOST",
-            new Requester("TELEMOST", "user-123", "chat-456", "Иван"));
+        applicationService.create(sampleBrief(), "TELEMOST", sampleRequester());
 
     assertThrows(
         IllegalStatusTransitionException.class,
@@ -169,17 +183,7 @@ class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
   @Test
   void concurrentTransitionsAllowOnlyOneSuccessfulUpdate() throws Exception {
     Application application =
-        applicationService.create(
-            new Brief(
-                "Разработать CRM",
-                "Отдел продаж",
-                "CRM-система",
-                "Автоматизация обработки заявок",
-                "Интеграция с телефонией",
-                "500000 рублей",
-                "3 месяца"),
-            "TELEMOST",
-            new Requester("TELEMOST", "user-123", "chat-456", "Иван"));
+        applicationService.create(sampleBrief(), "TELEMOST", sampleRequester());
 
     CountDownLatch bothLoaded = new CountDownLatch(2);
     AtomicInteger invocationCount = new AtomicInteger();
@@ -201,9 +205,7 @@ class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
         .when(applicationMapper)
         .toDomain(any(ApplicationEntity.class), anyList());
 
-    ExecutorService executor = Executors.newFixedThreadPool(2);
-
-    try {
+    try (ExecutorService executor = Executors.newFixedThreadPool(2)) {
       Future<Application> first =
           executor.submit(() ->
               applicationService.transition(
@@ -243,8 +245,6 @@ class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
           historyRepository.findByApplicationIdInOrderByCreatedAtAsc(List.of(application.id()));
 
       assertEquals(1, history.size());
-    } finally {
-      executor.shutdownNow();
     }
   }
 

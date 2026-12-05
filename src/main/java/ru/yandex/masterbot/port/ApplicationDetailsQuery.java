@@ -5,9 +5,9 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import ru.yandex.masterbot.application.Brief;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.domain.ApplicationStatus;
+import ru.yandex.masterbot.domain.brief.Brief;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 /** Чтение полной карточки заявки. */
 public interface ApplicationDetailsQuery {

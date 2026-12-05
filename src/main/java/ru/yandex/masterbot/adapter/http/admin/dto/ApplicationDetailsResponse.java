@@ -6,6 +6,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.port.ApplicationDetailsQuery.Details;
 
 /** Полная карточка заявки для административного API. */
@@ -45,31 +46,21 @@ public record ApplicationDetailsResponse(
       @Schema(description = "Технологический стек", example = "Java, Spring Boot") String stack,
       @Schema(description = "Сроки реализации", example = "3 месяца") String deadlines,
       @Schema(description = "Контакт заказчика", example = "manager@example.com")
-          String customerContact,
-      String goal,
-      String audience,
-      String product,
-      String requirements,
-      String budget) {}
+          String customerContact) {}
 
   public static ApplicationDetailsResponse from(Details details) {
     var requester = details.requester();
-    var stored = details.brief();
+    var stored = details.brief().answers();
     Map<String, Object> raw = details.rawPayload();
     var brief =
         new Brief(
-            text(raw, "title"),
-            text(raw, "customer"),
-            stored.description() == null ? text(raw, "description") : stored.description(),
-            text(raw, "expectedResult"),
-            text(raw, "stack"),
-            stored.deadline() == null ? text(raw, "deadlines") : stored.deadline(),
-            text(raw, "customerContact"),
-            stored.goal(),
-            stored.audience(),
-            stored.product(),
-            stored.requirements(),
-            stored.budget());
+            stored.get(BriefField.PROJECT_NAME),
+            stored.get(BriefField.CUSTOMER_ORGANIZATION),
+            stored.get(BriefField.PRODUCT_DESCRIPTION),
+            stored.get(BriefField.EXPECTED_RESULT_MVP),
+            stored.get(BriefField.TECH_STACK_REQUIREMENTS),
+            stored.get(BriefField.DEADLINE_TEXT),
+            stored.get(BriefField.CUSTOMER_CONTACT));
     return new ApplicationDetailsResponse(
         details.id(),
         details.number(),
@@ -93,10 +84,6 @@ public record ApplicationDetailsResponse(
         details.version(),
         details.createdAt(),
         details.updatedAt());
-  }
-
-  private static String text(Map<String, Object> raw, String field) {
-    return raw.get(field) instanceof String value ? value : null;
   }
 
   /** Запись об одном изменении статуса заявки. */

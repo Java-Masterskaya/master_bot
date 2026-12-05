@@ -2,6 +2,7 @@ package ru.yandex.masterbot.config;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
@@ -18,12 +19,14 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 @Configuration
 public class SecurityConfig {
 
-  // 1. Intake (лендинг) — только свой токен
+  // 1. Intake (лендинг) — только свой токен + rate limit + лимит тела
   @Bean
   @Order(1)
   public SecurityFilterChain intakeFilterChain(
       HttpSecurity http,
       IntakeTokenFilter intakeTokenFilter,
+      RateLimitFilter rateLimitFilter,
+      RequestSizeLimitFilter requestSizeLimitFilter,
       AuthenticationEntryPoint problemDetailEntryPoint)
       throws Exception {
     http.securityMatcher("/api/v1/intake/**")
@@ -35,6 +38,8 @@ public class SecurityConfig {
         .csrf(AbstractHttpConfigurer::disable)
         .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
         .addFilterBefore(intakeTokenFilter, UsernamePasswordAuthenticationFilter.class)
+        .addFilterBefore(requestSizeLimitFilter, IntakeTokenFilter.class)
+        .addFilterAfter(rateLimitFilter, IntakeTokenFilter.class)
         .exceptionHandling(ex -> ex.authenticationEntryPoint(problemDetailEntryPoint));
     return http.build();
   }
@@ -89,5 +94,21 @@ public class SecurityConfig {
 
       objectMapper.writeValue(response.getOutputStream(), problemDetail);
     };
+  }
+
+  @Bean
+  public FilterRegistrationBean<IntakeTokenFilter> intakeTokenFilterRegistration(
+      IntakeTokenFilter filter) {
+    FilterRegistrationBean<IntakeTokenFilter> registration = new FilterRegistrationBean<>(filter);
+    registration.setEnabled(false);
+    return registration;
+  }
+
+  @Bean
+  public FilterRegistrationBean<AdminTokenFilter> adminTokenFilterRegistration(
+      AdminTokenFilter filter) {
+    FilterRegistrationBean<AdminTokenFilter> registration = new FilterRegistrationBean<>(filter);
+    registration.setEnabled(false);
+    return registration;
   }
 }

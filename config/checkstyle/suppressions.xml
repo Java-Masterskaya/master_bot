@@ -6,4 +6,5 @@
 <suppressions>
     <suppress checks="MissingJavadoc.*" files=".*"/>
     <suppress checks="JavadocParagraph" files=".*"/>
+    <suppress checks="FileTabCharacter" files=".*"/>
 </suppressions>
