@@ -5,9 +5,11 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.transaction.Transactional;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -17,6 +19,7 @@ import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.adapter.persistence.entity.IdempotencyEntity;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
@@ -26,12 +29,17 @@ import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
 import ru.yandex.masterbot.application.intake.IntakeApplicationService;
 import ru.yandex.masterbot.application.intake.IntakeIdempotencyStore;
+import ru.yandex.masterbot.application.intake.OutboxStore;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.Brief;
 import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.requester.Requester;
 
 class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
+
+  @Autowired private OutboxStore outboxStore;
+  @Autowired private JdbcTemplate jdbcTemplate;
 
   private static final String BODY =
       """
@@ -148,5 +156,44 @@ class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
       assertThat(r1.application().id()).isEqualTo(r2.application().id());
       assertThat(idempotencyRepository.count()).isEqualTo(1);
     }
+  }
+
+  @Test
+  @Transactional
+  void savesButtonsAndDoesNotDuplicateOutboxMessage() throws Exception {
+    String idempotencyKey = "dialog:test:user-1:review";
+
+    List<List<Button>> buttons =
+        List.of(
+            List.of(new Button("submit", "Отправить", "5"), new Button("edit", "Исправить", "5")),
+            List.of(new Button("cancel", "Отмена", "5")));
+
+    outboxStore.save(
+        "DIALOG_MESSAGE", "TELEGRAM", "chat-1", "Проверьте сводку брифа", buttons, idempotencyKey);
+
+    outboxStore.save(
+        "DIALOG_MESSAGE", "TELEGRAM", "chat-1", "Проверьте сводку брифа", buttons, idempotencyKey);
+
+    String buttonsJson =
+        jdbcTemplate.queryForObject(
+            "SELECT buttons::text FROM outbox WHERE idempotency_key = ?",
+            String.class,
+            idempotencyKey);
+
+    JsonNode savedButtons = objectMapper.readTree(buttonsJson);
+
+    assertThat(savedButtons).hasSize(2);
+    assertThat(savedButtons.get(0)).hasSize(2);
+    assertThat(savedButtons.get(0).get(0).get("actionId").asText()).isEqualTo("submit");
+    assertThat(savedButtons.get(0).get(0).get("title").asText()).isEqualTo("Отправить");
+    assertThat(savedButtons.get(0).get(0).get("payload").asText()).isEqualTo("5");
+    assertThat(savedButtons.get(1).get(0).get("actionId").asText()).isEqualTo("cancel");
+
+    assertThat(
+            jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM outbox WHERE idempotency_key = ?",
+                Long.class,
+                idempotencyKey))
+        .isEqualTo(1L);
   }
 }
