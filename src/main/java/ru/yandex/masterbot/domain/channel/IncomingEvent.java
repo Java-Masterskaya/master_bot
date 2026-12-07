@@ -20,7 +20,7 @@ public sealed interface IncomingEvent
 
     public Text {
       Objects.requireNonNull(channel, "канал не должен быть null");
-      Objects.requireNonNull(updateId, "идентификатор обновления не должен быть null");
+      requireNonBlank(updateId, "идентификатор обновления не должен быть пустым");
       Objects.requireNonNull(from, "отправитель не должен быть null");
       Objects.requireNonNull(text, "текст не должен быть null");
     }
@@ -32,9 +32,9 @@ public sealed interface IncomingEvent
 
     public ButtonPress {
       Objects.requireNonNull(channel, "канал не должен быть null");
-      Objects.requireNonNull(updateId, "идентификатор обновления не должен быть null");
+      requireNonBlank(updateId, "идентификатор обновления не должен быть пустым");
       Objects.requireNonNull(from, "отправитель не должен быть null");
-      Objects.requireNonNull(actionId, "идентификатор действия не должен быть null");
+      requireNonBlank(actionId, "идентификатор действия не должен быть пустым");
       Objects.requireNonNull(payload, "данные кнопки не должны быть null");
     }
   }
@@ -45,9 +45,9 @@ public sealed interface IncomingEvent
 
     public Command {
       Objects.requireNonNull(channel, "канал не должен быть null");
-      Objects.requireNonNull(updateId, "идентификатор обновления не должен быть null");
+      requireNonBlank(updateId, "идентификатор обновления не должен быть пустым");
       Objects.requireNonNull(from, "отправитель не должен быть null");
-      Objects.requireNonNull(name, "имя команды не должно быть null");
+      requireNonBlank(name, "имя команды не должно быть пустым");
       args = args == null ? List.of() : List.copyOf(args);
     }
   }
@@ -57,9 +57,15 @@ public sealed interface IncomingEvent
 
     public Unsupported {
       Objects.requireNonNull(channel, "канал не должен быть null");
-      Objects.requireNonNull(updateId, "идентификатор обновления не должен быть null");
+      requireNonBlank(updateId, "идентификатор обновления не должен быть пустым");
       Objects.requireNonNull(from, "отправитель не должен быть null");
-      Objects.requireNonNull(kind, "тип события не должен быть null");
+      requireNonBlank(kind, "тип события не должен быть пустым");
+    }
+  }
+
+  private static void requireNonBlank(String value, String message) {
+    if (value == null || value.isBlank()) {
+      throw new IllegalArgumentException(message);
     }
   }
 }

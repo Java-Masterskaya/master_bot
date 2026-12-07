@@ -2,11 +2,13 @@ package ru.yandex.masterbot.adapter.yandex360;
 
 import java.util.Arrays;
 import java.util.List;
+import java.util.Objects;
 import org.jspecify.annotations.NonNull;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.adapter.yandex360.client.YandexClient;
 import ru.yandex.masterbot.adapter.yandex360.dto.UpdatesResponse;
+import ru.yandex.masterbot.adapter.yandex360.dto.YandexChat;
 import ru.yandex.masterbot.adapter.yandex360.dto.YandexUpdate;
 import ru.yandex.masterbot.adapter.yandex360.dto.YandexUser;
 import ru.yandex.masterbot.domain.channel.Channel;
@@ -14,12 +16,11 @@ import ru.yandex.masterbot.domain.channel.ChannelUserRef;
 import ru.yandex.masterbot.domain.channel.IncomingEvent;
 import ru.yandex.masterbot.port.UpdateSource;
 
-/** Источник событий Яндекс Мессенджера: опрашивает API и превращает апдейты в IncomingEvent. */
 @Component
 @ConditionalOnProperty(prefix = "app.channels.yandex360", name = "enabled", havingValue = "true")
 public class YandexUpdateSource implements UpdateSource {
 
-  /** Размер пачки как у Telegram: достаточно для одного цикла, не перегружает API. */
+  /** Количество обновлений, запрашиваемых за один запрос к API. */
   private static final int BATCH_SIZE = 25;
 
   private final YandexClient client;
@@ -28,105 +29,180 @@ public class YandexUpdateSource implements UpdateSource {
     this.client = client;
   }
 
+  /**
+   * Возвращает канал, к которому относится источник обновлений. Используется polling lifecycle для
+   * выбора курсора и блокировки канала.
+   */
   @Override
   public Channel channel() {
     return Channel.YANDEX360;
   }
 
   /**
-   * Один цикл опроса: cursor — это offset из прошлого запроса (максимальный updateId + 1). В
-   * отличие от Telegram, offset здесь обязательный, поэтому при пустом курсоре начинаем с 0.
+   * Получает пачку обновлений из Yandex Messenger и преобразует их в единый формат IncomingEvent.
+   *
+   * <p>Адаптер не сохраняет курсор самостоятельно. Он только возвращает nextCursor, который
+   * ChannelPollingLifecycle сохранит после успешной обработки всей пачки.
+   *
+   * @param cursor курсор последнего успешно обработанного обновления; пустая строка означает первый
+   *     запрос
    */
   @Override
   public Batch fetch(String cursor) {
+    Objects.requireNonNull(cursor, "курсор не должен быть null");
+
+    // Для первого запроса используется offset = 0.
     long offset = parseOffset(cursor);
 
-    // Оболочку с ok=false клиент проверяет сам — сюда доходит только валидный ответ
     UpdatesResponse response = client.getUpdates(offset, BATCH_SIZE);
+
+    if (response == null) {
+      throw new IllegalStateException("Яндекс API вернул пустой ответ");
+    }
+
+    // Если API вернул null вместо списка, считаем, что обновлений нет.
     List<YandexUpdate> updates = response.updates() == null ? List.of() : response.updates();
 
+    // Проверяем структуру ответа до преобразования событий.
+    // update_id необходим для идентификации события и вычисления курсора.
+    for (YandexUpdate update : updates) {
+      Objects.requireNonNull(update, "обновление Яндекс 360 не должно быть null");
+
+      Objects.requireNonNull(update.updateId(), "update_id не должен быть null");
+    }
+
+    // Преобразуем DTO API в независимые от конкретного мессенджера события.
     List<IncomingEvent> events = updates.stream().map(this::mapEvent).toList();
 
-    // Курсор продвигаем всегда: пустая пачка возвращает прежний cursor (или "" при первом опросе),
-    // непустая — максимальный updateId + 1
-    String nextCursor = cursor == null ? "" : cursor;
+    // При отсутствии новых обновлений сохраняем прежнюю позицию.
+    String nextCursor = cursor;
+
     if (!updates.isEmpty()) {
-      long maxId =
-          updates.stream()
-              .filter(u -> u.updateId() != null)
-              .mapToLong(YandexUpdate::updateId)
-              .max()
-              .orElse(-1L);
-      if (maxId >= 0) {
-        nextCursor = Long.toString(maxId + 1);
-      }
+      // Используем максимальный update_id, а не последний элемент списка,
+      // чтобы не зависеть от порядка обновлений в ответе API.
+      long maxUpdateId = updates.stream().mapToLong(YandexUpdate::updateId).max().orElseThrow();
+
+      // Следующий offset должен быть больше максимального полученного update_id.
+      // Math.addExact защищает от переполнения long.
+      nextCursor = Long.toString(Math.addExact(maxUpdateId, 1));
     }
 
     return new Batch(events, nextCursor);
   }
 
-  /** Парсит курсор; пустой или нечитаемый трактуется как «начало» — offset 0. */
-  private long parseOffset(String cursor) {
-    if (cursor == null || cursor.isBlank()) {
+  /**
+   * Преобразует строковый курсор в числовой offset Yandex Messenger API.
+   *
+   * <p>Пустая строка соответствует начальному offset = 0. Некорректный курсор приводит к
+   * исключению, а не к автоматическому возврату в начало истории обновлений.
+   */
+  private long parseOffset(@NonNull String cursor) {
+    if (cursor.isEmpty()) {
       return 0L;
     }
-    try {
-      return Long.parseLong(cursor.trim());
-    } catch (NumberFormatException ignored) {
-      return 0L; // курсор не парсится — читаем с начала, дубликаты отсечёт идемпотентность выше
+
+    if (!cursor.matches("[0-9]+")) {
+      throw new IllegalArgumentException("Некорректный курсор Яндекс 360: " + cursor);
     }
+
+    return Long.parseLong(cursor);
   }
 
   /**
-   * Преобразует апдейт в событие канала. Апдейт без текста (вложение и прочее) фиксируется как
-   * Unsupported — offset при этом двигается.
+   * Определяет тип обновления и преобразует его в соответствующий вариант IncomingEvent.
+   *
+   * <p>Текстовые сообщения преобразуются в Text или Command. Обновления без текста передаются как
+   * Unsupported, чтобы они не терялись и могли быть обработаны в будущем.
    */
-  @NonNull
-  private IncomingEvent mapEvent(@NonNull YandexUpdate update) {
-    Channel channel = Channel.YANDEX360;
+  private @NonNull IncomingEvent mapEvent(@NonNull YandexUpdate update) {
     String updateId = Long.toString(update.updateId());
 
-    // chatId берём из сообщения, а не из автора: в группах у одного пользователя чатов много
-    String chatId = update.chat() == null || update.chat().id() == null ? null : update.chat().id();
-    ChannelUserRef from = refOf(channel, update.from(), chatId);
+    ChannelUserRef from = refOf(update);
 
     String text = update.text();
+
     if (text == null || text.isBlank()) {
-      return new IncomingEvent.Unsupported(channel, updateId, from, "message_without_text");
+      return new IncomingEvent.Unsupported(
+          Channel.YANDEX360, updateId, from, "non_text_or_unsupported_update");
     }
+
     String trimmed = text.strip();
+
+    // Сообщения, начинающиеся с "/", рассматриваются как команды.
     if (trimmed.startsWith("/")) {
-      return toCommand(channel, updateId, from, trimmed);
+      String commandToken = trimmed.split("\\s+", 2)[0].substring(1);
+
+      // Не создаём Command с пустым именем для сообщения "/".
+      if (!commandToken.isBlank()) {
+        return toCommand(updateId, from, trimmed);
+      }
     }
-    return new IncomingEvent.Text(channel, updateId, from, trimmed);
+
+    return new IncomingEvent.Text(Channel.YANDEX360, updateId, from, trimmed);
   }
 
-  /** Разбирает "/команда arg1 arg2" на имя без слэша и список аргументов. */
-  @NonNull
-  private IncomingEvent toCommand(
-      Channel channel, String updateId, ChannelUserRef from, @NonNull String text) {
+  /**
+   * Преобразует текст команды в IncomingEvent.Command.
+   *
+   * <p>Например: "/start" -> name = "start", args = [] "/help topic" -> name = "help", args =
+   * ["topic"]
+   *
+   * <p>Все элементы после имени команды считаются аргументами.
+   */
+  private IncomingEvent.@NonNull Command toCommand(
+      String updateId, ChannelUserRef from, @NonNull String text) {
+
     String[] parts = text.split("\\s+");
-    String name = parts[0].substring(1);
 
-    // Mention бота в группах: "/start@my_bot" — срезаем
-    int mentionIndex = name.indexOf('@');
-    if (mentionIndex >= 0) {
-      name = name.substring(0, mentionIndex);
-    }
-    List<String> args = Arrays.stream(parts).skip(1).toList();
-    return new IncomingEvent.Command(channel, updateId, from, name, args);
+    String commandName = parts[0].substring(1);
+
+    List<String> args =
+        parts.length > 1 ? Arrays.asList(parts).subList(1, parts.length) : List.of();
+
+    return new IncomingEvent.Command(Channel.YANDEX360, updateId, from, commandName, args);
   }
 
-  /** Ссылка на автора; id строковый, отображаемое имя — displayName, а не логин. */
+  /**
+   * Создаёт внутреннее представление отправителя и чата.
+   *
+   * <p>Использует DTO YandexUpdate и YandexUser: - id пользователя — внешний идентификатор; -
+   * displayName — отображаемое имя; - login — запасной вариант отображаемого имени; - id чата —
+   * адрес, на который отправляются ответы.
+   */
   @NonNull
-  private ChannelUserRef refOf(Channel channel, YandexUser user, String chatId) {
+  private ChannelUserRef refOf(@NonNull YandexUpdate update) {
+    YandexUser user = update.from();
+    YandexChat chat = update.chat();
+
+    String externalId = user == null || user.id() == null ? "unknown" : user.id();
+
+    String chatId = chat == null || chat.id() == null ? "unknown" : chat.id();
+
+    return new ChannelUserRef(Channel.YANDEX360, externalId, chatId, displayNameOf(user));
+  }
+
+  /**
+   * Формирует отображаемое имя пользователя.
+   *
+   * <p>Приоритет: 1. displayName; 2. login; 3. id; 4. "Unknown", если информация отсутствует.
+   */
+  private String displayNameOf(YandexUser user) {
     if (user == null) {
-      return new ChannelUserRef(channel, "unknown", chatId == null ? "unknown" : chatId, null);
+      return "Unknown";
     }
-    return new ChannelUserRef(
-        channel,
-        user.id() == null ? "unknown" : user.id(),
-        chatId == null ? "unknown" : chatId,
-        user.displayName());
+
+    if (user.displayName() != null && !user.displayName().isBlank()) {
+      return user.displayName();
+    }
+
+    if (user.login() != null && !user.login().isBlank()) {
+      return user.login();
+    }
+
+    if (user.id() != null && !user.id().isBlank()) {
+      return user.id();
+    }
+
+    return "Unknown";
   }
 }
