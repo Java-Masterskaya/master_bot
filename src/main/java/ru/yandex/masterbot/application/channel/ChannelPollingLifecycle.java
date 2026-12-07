@@ -14,17 +14,6 @@ import ru.yandex.masterbot.domain.channel.IncomingEvent;
 import ru.yandex.masterbot.port.ChannelLock;
 import ru.yandex.masterbot.port.UpdateSource;
 
-/**
- * Управляет опросом одного канала мессенджера.
- *
- * <p>Поднимает виртуальный поток, который получает пачки событий, передаёт их в
- * IncomingEventProcessor и продвигает курсор только после разрешения всей пачки.
- *
- * <p>Временные ошибки приводят к повторному опросу с экспоненциальным backoff и jitter.
- *
- * <p>Распределённая блокировка канала удерживается на протяжении всего времени работы
- * polling-потока и освобождается только при его завершении.
- */
 @Slf4j
 public class ChannelPollingLifecycle implements SmartLifecycle {
 
@@ -35,14 +24,12 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   private final ChannelLock channelLock;
   private final ChannelPollingHealth pollingHealth;
 
-  /** Флаг жизненного цикла: true от успешного start() до выхода потока из poll(). */
   private final AtomicBoolean running = new AtomicBoolean(false);
 
   /**
-   * Ссылка на polling-поток. volatile: читается из isRunning()/stop() в других потоках.
+   * Ссылка на polling-поток.
    *
-   * <p>После stop() не обнуляется даже при таймауте — застрявший поток должен быть виден следующему
-   * вызову start().
+   * <p>После stop() не обнуляется, пока поток действительно не завершился.
    */
   private volatile Thread thread;
 
@@ -64,7 +51,6 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
 
   @Override
   public synchronized void start() {
-    // Не допускаем запуск второго потока, пока предыдущий ещё работает.
     Thread previous = thread;
 
     if (previous != null && previous.isAlive()) {
@@ -75,7 +61,6 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
       return;
     }
 
-    // Создаём поток, но сначала сохраняем ссылку на него.
     thread =
         Thread.ofVirtual()
             .name("polling-" + source.channel().name().toLowerCase())
@@ -83,7 +68,6 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
               try {
                 poll();
               } finally {
-                // Сбрасываем флаг при любом выходе из polling.
                 running.set(false);
                 pollingHealth.markPollingStopped(source.channel());
               }
@@ -102,11 +86,7 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   /**
    * Основной цикл опроса канала.
    *
-   * <p>Сначала пытается получить распределённую блокировку. После её получения удерживает
-   * блокировку до остановки polling-потока.
-   *
-   * <p>Если другой экземпляр приложения уже опрашивает канал, текущий поток ожидает освобождения
-   * блокировки и повторяет попытку.
+   * <p>Получает распределённую блокировку и удерживает её до завершения polling-потока.
    */
   private void poll() {
     Channel channel = source.channel();
@@ -114,7 +94,7 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
     boolean lockAcquired = false;
 
     try {
-      // Получаем блокировку до начала опроса.
+      // Ожидаем получения распределённой блокировки.
       while (running.get() && !Thread.currentThread().isInterrupted()) {
         try {
           lockAcquired = channelLock.tryAcquire(channel);
@@ -127,13 +107,12 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
             break;
           }
 
-          // Другой экземпляр приложения уже опрашивает этот канал.
-          sleep(jittered(backoff));
-          backoff = nextBackoff(backoff);
+          // Канал уже опрашивается другим экземпляром приложения.
+          if (waitBeforeRetry(backoff)) {
+            return;
+          }
 
-        } catch (InterruptedException exception) {
-          Thread.currentThread().interrupt();
-          return;
+          backoff = nextBackoff(backoff);
 
         } catch (Exception exception) {
           if (!running.get()) {
@@ -148,33 +127,30 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
               backoff,
               exception);
 
-          sleepBeforeRetry(backoff);
+          if (waitBeforeRetry(backoff)) {
+            return;
+          }
 
           backoff = nextBackoff(backoff);
         }
       }
 
-      // Блокировку получить не удалось или поток был остановлен.
       if (!lockAcquired || !running.get() || Thread.currentThread().isInterrupted()) {
         return;
       }
 
-      // Блокировка уже получена. Теперь выполняем основной цикл polling,
-      // не освобождая её между отдельными пачками.
+      // Блокировка получена. Начинаем опрос канала.
       pollWhileLockAcquired(channel);
 
     } finally {
       if (lockAcquired) {
         try {
           channelLock.release(channel);
-
           pollingHealth.markLockReleased(channel);
 
           log.info("Polling lock released for channel {}", channel);
 
         } catch (Exception exception) {
-          // Если освобождение завершилось ошибкой, состояние блокировки неизвестно.
-          // Не отмечаем её освобождённой в health.
           pollingHealth.markPollFailure(channel, exception);
 
           log.error("Failed to release polling lock for channel {}", channel, exception);
@@ -186,22 +162,21 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   }
 
   /**
-   * Выполняет опрос, пока polling-поток владеет распределённой блокировкой.
+   * Выполняет опрос, пока polling-поток владеет блокировкой.
    *
-   * <p>Ошибки получения пачки или сохранения курсора не приводят к завершению потока. После backoff
-   * цикл повторяется с последнего сохранённого курсора.
+   * <p>Курсор продвигается только после успешной обработки всей пачки.
    */
   private void pollWhileLockAcquired(Channel channel) {
     Duration backoff = properties.initialBackoff();
 
     while (running.get() && !Thread.currentThread().isInterrupted()) {
       try {
-        // Cursor читаем после получения блокировки.
+        // Получаем последний сохранённый курсор.
         String cursor = Objects.requireNonNullElse(cursorStore.get(channel), "");
 
+        // Получаем следующую пачку событий.
         UpdateSource.Batch batch = source.fetch(cursor);
 
-        // Проверяем корректность ответа источника.
         if (batch == null || batch.events() == null) {
           throw new IllegalStateException("Источник вернул некорректную пачку: " + channel);
         }
@@ -214,17 +189,19 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
         boolean allResolved = processBatch(batch.events());
 
         if (!allResolved) {
-          // Есть события в RETRY_WAIT или произошла ошибка обработки.
-          // Курсор не двигаем: вся пачка будет получена повторно.
-          // Уже обработанные события отсеются через Inbox.
+          // Хотя бы одно событие не обработано.
+          // Курсор не двигаем, чтобы получить пачку повторно.
           log.warn("Batch has events awaiting retry: channel={}, cursor stays", channel);
 
-          sleep(jittered(backoff));
+          if (waitBeforeRetry(backoff)) {
+            break;
+          }
+
           backoff = nextBackoff(backoff);
           continue;
         }
 
-        // Курсор сохраняется только после разрешения всей пачки.
+        // Сохраняем курсор только после обработки всей пачки.
         if (!Objects.equals(cursor, batch.nextCursor())) {
           cursorStore.save(channel, batch.nextCursor());
 
@@ -235,36 +212,28 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
               batch.nextCursor());
         }
 
-        // Успешный цикл сбрасывает backoff.
+        // Успешная обработка сбрасывает backoff.
         backoff = properties.initialBackoff();
 
         pollingHealth.markPollSuccess(channel);
 
-        // Если обновлений нет, не опрашиваем источник слишком часто.
-        if (batch.events().isEmpty()) {
-          sleep(properties.idleDelay());
+        // Если событий нет, делаем паузу перед следующим опросом.
+        if (batch.events().isEmpty() && isInterruptedWhileSleeping(properties.idleDelay())) {
+          break;
         }
-
-      } catch (InterruptedException exception) {
-        // Штатная реакция на interrupt из stop().
-        Thread.currentThread().interrupt();
-        break;
 
       } catch (Exception exception) {
         if (!running.get()) {
           break;
         }
 
-        // Ошибка polling или сохранения курсора.
-        // Курсор остаётся на прежней позиции, поэтому пачка будет получена повторно.
+        // При ошибке курсор остаётся прежним.
+        // Следующая попытка повторно получит эту пачку.
         pollingHealth.markPollFailure(channel, exception);
 
         log.error("Polling failed for channel {}. Retrying in {}", channel, backoff, exception);
 
-        try {
-          sleep(jittered(backoff));
-        } catch (InterruptedException interrupted) {
-          Thread.currentThread().interrupt();
+        if (waitBeforeRetry(backoff)) {
           break;
         }
 
@@ -274,18 +243,16 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   }
 
   /**
-   * Передаёт все события пачки в процессор.
+   * Обрабатывает все события полученной пачки.
    *
-   * <p>Ошибка одного события не мешает остальным: исходы каждого события процессор фиксирует сам.
+   * <p>Ошибка одного события не мешает обработке остальных.
    *
-   * @return true, если каждое событие пачки терминально и курсор можно двигать
+   * @return true, если все события обработаны и курсор можно продвинуть
    */
   private boolean processBatch(@NonNull List<IncomingEvent> events) {
     boolean allResolved = true;
 
     for (IncomingEvent event : events) {
-      // Остановка посреди пачки: события после прерывания не обработаны.
-      // Пачка считается неразрешённой и вернётся после перезапуска.
       if (Thread.currentThread().isInterrupted() || !running.get()) {
         return false;
       }
@@ -295,17 +262,17 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
 
         if (outcome == null) {
           allResolved = false;
+
           log.error(
-              "Processor returned null outcome for event: channel={}, updateId={}",
+              "Processor returned null outcome: channel={}, updateId={}",
               event.channel(),
               event.updateId());
+
         } else if (outcome == IncomingEventProcessor.Outcome.RETRY_WAIT) {
           allResolved = false;
         }
 
       } catch (Exception exception) {
-        // Ошибка одного события не должна прерывать обработку остальных.
-        // Вся пачка считается неразрешённой, поэтому cursor не сдвигается.
         allResolved = false;
 
         log.error(
@@ -320,19 +287,30 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   }
 
   /**
-   * Ожидает перед повторной попыткой.
+   * Ожидает указанное время.
    *
-   * <p>Прерывание во время ожидания не поглощается.
+   * @return true, если поток был прерван во время ожидания
    */
-  private void sleepBeforeRetry(Duration backoff) {
+  private boolean isInterruptedWhileSleeping(@NonNull Duration duration) {
     try {
-      sleep(jittered(backoff));
+      Thread.sleep(duration.toMillis());
+      return false;
     } catch (InterruptedException exception) {
       Thread.currentThread().interrupt();
+      return true;
     }
   }
 
-  /** Экспоненциальный рост паузы с потолком maxBackoff. */
+  /**
+   * Ожидает перед повторной попыткой с учётом jitter.
+   *
+   * @return true, если поток был прерван во время ожидания
+   */
+  private boolean waitBeforeRetry(@NonNull Duration backoff) {
+    return isInterruptedWhileSleeping(jittered(backoff));
+  }
+
+  /** Увеличивает backoff в два раза, но не выше maxBackoff. */
   private Duration nextBackoff(@NonNull Duration current) {
     long currentMillis = current.toMillis();
     long maxMillis = properties.maxBackoff().toMillis();
@@ -342,22 +320,16 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
     return Duration.ofMillis(next);
   }
 
-  /** Случайный разброс паузы, чтобы polling-процессы не ретраили синхронными волнами. */
+  /** Добавляет случайный разброс к продолжительности ожидания. */
   private Duration jittered(@NonNull Duration duration) {
     double factor =
         1.0 + (ThreadLocalRandom.current().nextDouble() * 2 - 1) * properties.backoffJitter();
 
-    // Пауза не может стать нулевой даже при малых значениях.
     return Duration.ofMillis(Math.max(1, Math.round(duration.toMillis() * factor)));
-  }
-
-  private void sleep(@NonNull Duration duration) throws InterruptedException {
-    Thread.sleep(duration.toMillis());
   }
 
   @Override
   public synchronized void stop() {
-    // Останавливаем основной цикл.
     running.set(false);
 
     Thread current = thread;
@@ -366,15 +338,13 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
       return;
     }
 
-    // Прерываем ожидание, polling и поддерживаемые interrupt HTTP-вызовы.
+    // Просим polling-поток завершиться.
     current.interrupt();
 
     try {
       current.join(properties.stopTimeout().toMillis());
 
       if (current.isAlive()) {
-        // Ссылку не обнуляем: start() не должен запустить второй поток,
-        // пока предыдущий ещё работает.
         log.warn(
             "Polling thread for {} did not stop within {}",
             source.channel(),
@@ -407,7 +377,6 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
     }
 
     // Ожидаем фактического завершения polling-потока.
-    // Callback не вызывается, пока основной поток ещё работает.
     Thread.ofVirtual()
         .name("polling-stop-" + source.channel().name().toLowerCase())
         .start(() -> {
@@ -417,8 +386,6 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
             try {
               current.join();
             } catch (InterruptedException exception) {
-              // Продолжаем ожидание завершения polling-потока.
-              // Восстановим interrupt после выхода из цикла.
               interrupted = true;
             }
           }
@@ -433,7 +400,6 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
 
   @Override
   public boolean isRunning() {
-    // Проверяем и флаг, и живость потока.
     Thread current = thread;
 
     return running.get() && current != null && current.isAlive();
@@ -441,7 +407,6 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
 
   @Override
   public int getPhase() {
-    // Высокая фаза: polling останавливается раньше компонентов с более низкой фазой.
     return Integer.MAX_VALUE - 100;
   }
 }
