@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.annotation.DirtiesContext;
 import ru.yandex.masterbot.AbstractIntegrationTest;
+import ru.yandex.masterbot.adapter.persistence.entity.embeddable.DialogStateId;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.ChannelInboxJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.DialogStateJpaRepository;
@@ -45,19 +46,13 @@ public class DialogServiceIntegrationTest extends AbstractIntegrationTest {
 
     dialogService.onEvent(event);
 
-    var state1 =
-        stateRepository.findById(
-            new ru.yandex.masterbot.adapter.persistence.entity.DialogStateEntityId(
-                "TELEGRAM", "chat-1"));
+    var state1 = stateRepository.findById(new DialogStateId("TELEGRAM", "chat-1"));
     assertThat(state1).isPresent();
     assertThat(state1.get().getState()).isEqualTo("ASKING");
 
     dialogService.onEvent(event);
 
-    var state2 =
-        stateRepository.findById(
-            new ru.yandex.masterbot.adapter.persistence.entity.DialogStateEntityId(
-                "TELEGRAM", "chat-1"));
+    var state2 = stateRepository.findById(new DialogStateId("TELEGRAM", "chat-1"));
     assertThat(state2).isPresent();
     assertThat(state2.get().getState()).isEqualTo("ASKING");
     assertThat(state2.get().getData().get("currentField"))
@@ -73,11 +68,7 @@ public class DialogServiceIntegrationTest extends AbstractIntegrationTest {
     dialogService.onEvent(event1);
 
     var stateAfterStep1 =
-        stateRepository
-            .findById(
-                new ru.yandex.masterbot.adapter.persistence.entity.DialogStateEntityId(
-                    "TELEGRAM", "chat-1"))
-            .orElseThrow();
+        stateRepository.findById(new DialogStateId("TELEGRAM", "chat-1")).orElseThrow();
     assertThat(stateAfterStep1.getData().get("answers")).asString().contains("CRM для продаж");
 
     IncomingEvent event2 =
@@ -85,11 +76,7 @@ public class DialogServiceIntegrationTest extends AbstractIntegrationTest {
     dialogService.onEvent(event2);
 
     var stateAfterStep2 =
-        stateRepository
-            .findById(
-                new ru.yandex.masterbot.adapter.persistence.entity.DialogStateEntityId(
-                    "TELEGRAM", "chat-1"))
-            .orElseThrow();
+        stateRepository.findById(new DialogStateId("TELEGRAM", "chat-1")).orElseThrow();
     assertThat(stateAfterStep2.getData().get("answers")).asString().contains("ООО Ромашка");
   }
 }
