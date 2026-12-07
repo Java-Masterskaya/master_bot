@@ -3,59 +3,103 @@ package ru.yandex.masterbot.application.channel;
 import java.time.Instant;
 import java.util.EnumMap;
 import java.util.Map;
+import java.util.Objects;
+import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.domain.channel.Channel;
 
 /**
  * Хранит текущее состояние polling для каждого канала.
  *
- * <p>Используется ChannelHealthIndicator для формирования health-статуса.
+ * <p>Отслеживает состояние polling-потока, наличие распределённой блокировки, время последнего
+ * успешного опроса и последнюю ошибку.
+ *
+ * <p>Используется ChannelHealthIndicator для формирования health-статуса и предоставления
+ * информации через Spring Boot Actuator.
  */
 @Component
 public class ChannelPollingHealth {
 
+  /**
+   * Состояния всех поддерживаемых каналов.
+   *
+   * <p>EnumMap эффективен для ключей-перечислений. Доступ к карте и её значениям осуществляется под
+   * synchronized.
+   */
   private final Map<Channel, ChannelStatus> statuses = new EnumMap<>(Channel.class);
 
   public ChannelPollingHealth() {
+    // Создаём начальное состояние для каждого канала.
     for (Channel channel : Channel.values()) {
       statuses.put(channel, new ChannelStatus());
     }
   }
 
+  /**
+   * Фиксирует успешное получение распределённой блокировки.
+   *
+   * <p>Показывает, что текущий экземпляр приложения владеет блокировкой канала.
+   */
   public synchronized void markLockAcquired(Channel channel) {
-    ChannelStatus status = statuses.get(channel);
-    status.lockAcquired = true;
+    getStatus(channel).lockAcquired = true;
   }
 
+  /** Фиксирует освобождение распределённой блокировки. */
   public synchronized void markLockReleased(Channel channel) {
-    ChannelStatus status = statuses.get(channel);
-    status.lockAcquired = false;
+    getStatus(channel).lockAcquired = false;
   }
 
+  /** Фиксирует начало работы polling-потока. */
   public synchronized void markPollingStarted(Channel channel) {
-    ChannelStatus status = statuses.get(channel);
-    status.running = true;
+    getStatus(channel).running = true;
   }
 
+  /**
+   * Фиксирует остановку polling-потока.
+   *
+   * <p>Состояние блокировки здесь не изменяется: её освобождение отдельно подтверждается методом
+   * markLockReleased().
+   */
   public synchronized void markPollingStopped(Channel channel) {
-    ChannelStatus status = statuses.get(channel);
-    status.running = false;
-    status.lockAcquired = false;
+    getStatus(channel).running = false;
   }
 
+  /**
+   * Фиксирует успешный цикл опроса.
+   *
+   * <p>Обновляет время последнего успешного опроса и очищает информацию о предыдущей ошибке.
+   */
   public synchronized void markPollSuccess(Channel channel) {
-    ChannelStatus status = statuses.get(channel);
+    ChannelStatus status = getStatus(channel);
+
     status.lastSuccessfulPoll = Instant.now();
     status.lastError = null;
     status.lastErrorAt = null;
   }
 
+  /**
+   * Фиксирует ошибку при опросе канала.
+   *
+   * <p>Время последнего успешного опроса не изменяется: оно продолжает показывать последний
+   * действительно успешный цикл.
+   */
   public synchronized void markPollFailure(Channel channel, Throwable error) {
-    ChannelStatus status = statuses.get(channel);
-    status.lastError = error.getMessage();
+    Objects.requireNonNull(error, "error не должен быть null");
+
+    ChannelStatus status = getStatus(channel);
+
+    status.lastError =
+        error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
+
     status.lastErrorAt = Instant.now();
   }
 
+  /**
+   * Возвращает неизменяемый снимок состояния всех каналов.
+   *
+   * <p>Снимок не зависит от дальнейших изменений внутренних объектов ChannelStatus. Его можно
+   * безопасно использовать при формировании Actuator health-ответа.
+   */
   public synchronized Map<Channel, ChannelSnapshot> snapshot() {
     Map<Channel, ChannelSnapshot> result = new EnumMap<>(Channel.class);
 
@@ -72,14 +116,64 @@ public class ChannelPollingHealth {
     return Map.copyOf(result);
   }
 
+  /** Возвращает состояние конкретного канала. */
+  public synchronized ChannelSnapshot snapshot(Channel channel) {
+    ChannelStatus status = getStatus(channel);
+
+    return new ChannelSnapshot(
+        status.running,
+        status.lockAcquired,
+        status.lastSuccessfulPoll,
+        status.lastErrorAt,
+        status.lastError);
+  }
+
+  /**
+   * Получает внутреннее состояние канала.
+   *
+   * <p>Если канал не зарегистрирован, выбрасывает понятное исключение вместо возникновения
+   * NullPointerException.
+   */
+  private @NonNull ChannelStatus getStatus(Channel channel) {
+    Objects.requireNonNull(channel, "channel не должен быть null");
+
+    ChannelStatus status = statuses.get(channel);
+
+    if (status == null) {
+      throw new IllegalArgumentException("Неизвестный канал: " + channel);
+    }
+
+    return status;
+  }
+
+  /**
+   * Внутреннее изменяемое состояние канала.
+   *
+   * <p>Доступ к полям осуществляется только под synchronized-методами ChannelPollingHealth.
+   */
   private static class ChannelStatus {
+
+    /** Работает ли polling-поток текущего экземпляра приложения. */
     private boolean running;
+
+    /** Удерживает ли текущий экземпляр распределённую блокировку канала. */
     private boolean lockAcquired;
+
+    /** Время последнего успешного получения и обработки пачки событий. */
     private Instant lastSuccessfulPoll;
+
+    /** Время последней ошибки polling. */
     private Instant lastErrorAt;
+
+    /** Сообщение последней ошибки polling. */
     private String lastError;
   }
 
+  /**
+   * Неизменяемое представление состояния канала.
+   *
+   * <p>Используется для передачи данных в health indicator и другие компоненты.
+   */
   public record ChannelSnapshot(
       boolean running,
       boolean lockAcquired,
