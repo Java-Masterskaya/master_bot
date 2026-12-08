@@ -2,9 +2,16 @@ package ru.yandex.masterbot.application.cannel;
 
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
 import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
@@ -146,6 +153,139 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
     assertFalse(
         secondChannelLock.isHeld(CHANNEL),
         "Второй адаптер не должен удерживать advisory lock после завершения теста");
+  }
+
+  @Test
+  void shouldStopPollingWhenPostgresSessionIsTerminated() throws Exception {
+
+    PostgresChannelLockAdapter channelLock = new PostgresChannelLockAdapter(dataSource);
+
+    ChannelCursorStore cursorStore = mock(ChannelCursorStore.class);
+    IncomingEventProcessor processor = mock(IncomingEventProcessor.class);
+    ChannelPollingHealth health = mock(ChannelPollingHealth.class);
+
+    when(cursorStore.get(CHANNEL)).thenReturn(CURSOR);
+
+    // Сигнализирует, что polling дошёл до fetch().
+    CountDownLatch fetchStarted = new CountDownLatch(1);
+
+    // Разрешает fetch() завершиться после принудительного завершения PostgreSQL-сессии.
+    CountDownLatch allowFetchToFinish = new CountDownLatch(1);
+
+    UpdateSource source =
+        new UpdateSource() {
+
+          @Override
+          public Channel channel() {
+            return CHANNEL;
+          }
+
+          @Override
+          public Batch fetch(String cursor) {
+            fetchStarted.countDown();
+
+            try {
+              if (!allowFetchToFinish.await(5, TimeUnit.SECONDS)) {
+                throw new IllegalStateException("Timed out waiting for fetch release");
+              }
+            } catch (InterruptedException exception) {
+              Thread.currentThread().interrupt();
+              throw new IllegalStateException("Fetch was interrupted", exception);
+            }
+
+            return new Batch(List.of(), CURSOR);
+          }
+        };
+
+    AppProperties.Polling properties =
+        new AppProperties.Polling(
+            Duration.ofMillis(50),
+            Duration.ofMillis(200),
+            Duration.ofMillis(20),
+            Duration.ofSeconds(2),
+            0.0);
+
+    ChannelPollingLifecycle lifecycle =
+        new ChannelPollingLifecycle(
+            source, cursorStore, processor, properties, channelLock, health);
+
+    try {
+      // Запускаем polling. Адаптер должен получить advisory lock
+      // на отдельном PostgreSQL-соединении.
+      lifecycle.start();
+
+      assertTrue(
+          fetchStarted.await(5, TimeUnit.SECONDS), "Polling должен начать выполнение fetch()");
+
+      assertTrue(
+          channelLock.isHeld(CHANNEL),
+          "Адаптер должен удерживать advisory lock до завершения PostgreSQL-сессии");
+
+      // Находим PID PostgreSQL backend, который удерживает advisory lock.
+      int backendPid;
+
+      try (Connection connection = dataSource.getConnection();
+          PreparedStatement statement =
+              connection.prepareStatement(
+                  """
+                  SELECT pid
+                  FROM pg_locks
+                  WHERE locktype = 'advisory'
+                  AND classid = 1296192591::oid
+                  AND objid = 1::oid
+                  AND objsubid = 2
+                  AND granted
+                  """);
+          ResultSet resultSet = statement.executeQuery()) {
+
+        assertTrue(
+            resultSet.next(), "Должна существовать PostgreSQL-сессия, удерживающая advisory lock");
+
+        backendPid = resultSet.getInt("pid");
+      }
+
+      // Завершаем backend через другое PostgreSQL-соединение.
+      try (Connection connection = dataSource.getConnection();
+          PreparedStatement statement =
+              connection.prepareStatement("SELECT pg_terminate_backend(?)")) {
+
+        statement.setInt(1, backendPid);
+
+        try (ResultSet resultSet = statement.executeQuery()) {
+          assertTrue(resultSet.next(), "Должен вернуться результат pg_terminate_backend()");
+          assertTrue(
+              resultSet.getBoolean(1),
+              "PostgreSQL должен успешно завершить сессию, удерживающую advisory lock");
+        }
+      }
+
+      // Позволяем fetch() завершиться. После него lifecycle должен проверить,
+      // что advisory lock всё ещё принадлежит этому экземпляру.
+      allowFetchToFinish.countDown();
+
+      // Остановка дожидается завершения polling-потока.
+      lifecycle.stop();
+
+      assertFalse(
+          lifecycle.isRunning(), "Polling должен остановиться после потери PostgreSQL-сессии");
+
+      assertFalse(
+          channelLock.isHeld(CHANNEL),
+          "Адаптер не должен считать себя владельцем потерянного advisory lock");
+
+      // После потери блокировки пачка не должна обрабатываться,
+      // а курсор не должен продвигаться.
+      verify(processor, never()).process(any());
+
+      verify(cursorStore, never()).save(any(Channel.class), anyString());
+
+    } finally {
+      // Не оставляем polling-поток заблокированным, если проверка упала.
+      allowFetchToFinish.countDown();
+
+      lifecycle.stop();
+      channelLock.release(CHANNEL);
+    }
   }
 
   /**
