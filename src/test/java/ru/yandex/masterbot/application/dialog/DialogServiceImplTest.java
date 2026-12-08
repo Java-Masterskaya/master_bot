@@ -6,10 +6,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -76,12 +73,13 @@ class DialogServiceImplTest {
             CLOCK,
             "yandex360",
             "managers-chat-1");
-
-    when(stateStore.find(KEY)).thenReturn(Optional.empty());
   }
 
   @Test
   void startsNewDialogAndSavesInitialState() {
+
+    when(stateStore.find(KEY)).thenReturn(Optional.empty());
+
     service.onEvent(text("update-1", "Привет"));
 
     ArgumentCaptor<DialogState> stateCaptor = ArgumentCaptor.forClass(DialogState.class);
@@ -180,6 +178,9 @@ class DialogServiceImplTest {
 
   @Test
   void reportsWhenThereIsNoActiveDraftToCancel() {
+
+    when(stateStore.find(KEY)).thenReturn(Optional.empty());
+
     service.onEvent(command("update-cancel-empty", "cancel"));
 
     verify(stateStore, never()).delete(KEY);
@@ -284,6 +285,18 @@ class DialogServiceImplTest {
 
     verify(outboxStore, never())
         .save(eq("APPLICATION_CREATED"), anyString(), anyString(), anyString(), anyString());
+  }
+
+  @Test
+  void skipsEventWithoutKnownAuthor() {
+    ChannelUserRef unknownUser = new ChannelUserRef(CHANNEL, "unknown", CHAT_ID, "Unknown");
+
+    IncomingEvent.Unsupported event =
+        new IncomingEvent.Unsupported(CHANNEL, "update-unknown", unknownUser, "sticker");
+
+    service.onEvent(event);
+
+    verifyNoInteractions(stateStore, applicationService, applicationQuery, outboxStore);
   }
 
   private DialogState completedReviewState() {

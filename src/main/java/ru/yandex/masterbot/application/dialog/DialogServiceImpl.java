@@ -7,6 +7,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import org.jspecify.annotations.NonNull;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -30,6 +32,8 @@ import ru.yandex.masterbot.port.ApplicationQuery;
 @Service
 public class DialogServiceImpl implements DialogService {
 
+  private static final Logger log = LoggerFactory.getLogger(DialogServiceImpl.class);
+
   private static final Duration DRAFT_TTL = Duration.ofHours(72);
   private static final int APPLICATIONS_LIMIT = 5;
 
@@ -52,8 +56,8 @@ public class DialogServiceImpl implements DialogService {
       ApplicationQuery applicationQuery,
       OutboxStore outboxStore,
       Clock clock,
-      @Value("${managers-chat.channel:yandex360}") String managersChannel,
-      @Value("${managers-chat.chat-id:}") String managersChatId) {
+      @Value("${app.managers-chat.channel:yandex360}") String managersChannel,
+      @Value("${app.managers-chat.chat-id:}") String managersChatId) {
 
     this.stateStore = stateStore;
     this.briefDialog = briefDialog;
@@ -68,9 +72,20 @@ public class DialogServiceImpl implements DialogService {
   @Override
   @Transactional
   public void onEvent(@NonNull IncomingEvent event) {
+
+    String userId = event.from() == null ? null : event.from().userId();
+
+    if (userId == null || userId.isBlank() || "unknown".equalsIgnoreCase(userId.trim())) {
+      log.warn(
+          "Skipping incoming event without a valid author: channel={}, updateId={}",
+          event.channel(),
+          event.updateId());
+      return;
+    }
+
     Instant now = clock.instant();
 
-    DialogKey key = new DialogKey(event.channel(), event.from().userId());
+    DialogKey key = new DialogKey(event.channel(), userId);
     Optional<DialogState> storedState = stateStore.find(key);
 
     if (storedState.isPresent() && isExpired(storedState.get(), now)) {
