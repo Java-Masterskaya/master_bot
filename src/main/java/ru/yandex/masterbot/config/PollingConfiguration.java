@@ -2,6 +2,7 @@ package ru.yandex.masterbot.config;
 
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import ru.yandex.masterbot.adapter.telegram.TelegramUpdateSource;
 import ru.yandex.masterbot.adapter.yandex360.YandexUpdateSource;
@@ -16,6 +17,7 @@ public class PollingConfiguration {
 
   @Bean
   @ConditionalOnProperty(prefix = "app.channels.telegram", name = "enabled", havingValue = "true")
+  @Conditional(TelegramPollingCondition.class)
   public ChannelPollingLifecycle telegramPollingLifecycle(
       TelegramUpdateSource source,
       ChannelCursorStore cursorStore,

@@ -13,15 +13,32 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.MapPropertySource;
+import ru.yandex.masterbot.adapter.telegram.TelegramUpdateSource;
 import ru.yandex.masterbot.adapter.telegram.client.TelegramClient;
 import ru.yandex.masterbot.adapter.telegram.inbound.TelegramUpdateProcessor;
-import ru.yandex.masterbot.adapter.telegram.inbound.TelegramUpdateSource;
+import ru.yandex.masterbot.application.channel.ChannelCursorStore;
+import ru.yandex.masterbot.application.channel.ChannelPollingHealth;
+import ru.yandex.masterbot.application.channel.ChannelPollingLifecycle;
+import ru.yandex.masterbot.application.channel.ChannelRegistry;
+import ru.yandex.masterbot.application.channel.IncomingEventProcessor;
+import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.port.ButtonPayloadStore;
+import ru.yandex.masterbot.port.ChannelLock;
+import ru.yandex.masterbot.port.UpdateSource;
 
 class TelegramInboundConfigTest {
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
-          .withUserConfiguration(PropertiesConfiguration.class, TelegramInboundConfig.class)
+          .withUserConfiguration(
+              PropertiesConfiguration.class,
+              TelegramInboundConfig.class,
+              TelegramUpdateSource.class,
+              PollingConfiguration.class,
+              ChannelRegistry.class)
+          .withBean(ChannelCursorStore.class, () -> mock(ChannelCursorStore.class))
+          .withBean(IncomingEventProcessor.class, () -> mock(IncomingEventProcessor.class))
+          .withBean(ChannelLock.class, () -> mock(ChannelLock.class))
+          .withBean(ChannelPollingHealth.class, ChannelPollingHealth::new)
           .withBean(TelegramClient.class, () -> mock(TelegramClient.class))
           .withBean(ButtonPayloadStore.class, () -> mock(ButtonPayloadStore.class))
           .withPropertyValues(
@@ -31,6 +48,11 @@ class TelegramInboundConfigTest {
               "app.admin.token=admin",
               "app.intake.token=intake",
               "app.nats.url=nats://localhost:4222",
+              "app.polling.initial-backoff=1s",
+              "app.polling.max-backoff=30s",
+              "app.polling.idle-delay=250ms",
+              "app.polling.stop-timeout=10s",
+              "app.polling.backoff-jitter=0.2",
               "app.channels.telegram.token=test",
               "app.channels.telegram.base-url=https://api.telegram.org",
               "app.channels.yandex360.enabled=false",
@@ -48,6 +70,10 @@ class TelegramInboundConfigTest {
           assertThat(context).hasNotFailed();
           assertThat(context.containsBean("telegramUpdateProcessor")).isEqualTo(processor);
           assertThat(context.containsBean("telegramUpdateSource")).isEqualTo(source);
+          assertThat(context.getBeansOfType(UpdateSource.class)).hasSize(source ? 1 : 0);
+          assertThat(context.getBeansOfType(ChannelPollingLifecycle.class)).hasSize(source ? 1 : 0);
+          assertThat(context.getBean(ChannelRegistry.class).contains(Channel.TELEGRAM))
+              .isEqualTo(source);
         });
   }
 
@@ -71,6 +97,10 @@ class TelegramInboundConfigTest {
               .isEqualTo(expected);
           assertThat(context.getBeansOfType(TelegramUpdateSource.class))
               .hasSize(expected == AppProperties.Mode.POLLING ? 1 : 0);
+          assertThat(context.getBeansOfType(ChannelPollingLifecycle.class))
+              .hasSize(expected == AppProperties.Mode.POLLING ? 1 : 0);
+          assertThat(context.getBean(ChannelRegistry.class).contains(Channel.TELEGRAM))
+              .isEqualTo(expected == AppProperties.Mode.POLLING);
         });
   }
 

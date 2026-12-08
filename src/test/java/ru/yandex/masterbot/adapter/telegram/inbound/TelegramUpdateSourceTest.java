@@ -27,6 +27,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import ru.yandex.masterbot.adapter.telegram.TelegramUpdateSource;
 import ru.yandex.masterbot.adapter.telegram.client.TelegramApiException;
 import ru.yandex.masterbot.adapter.telegram.client.TelegramClient;
 import ru.yandex.masterbot.domain.channel.Channel;
@@ -89,6 +90,7 @@ class TelegramUpdateSourceTest {
 
     Batch batch = source.fetch("");
 
+    assertThat(source.channel()).isEqualTo(Channel.TELEGRAM);
     assertThat(batch.nextCursor()).isEqualTo("100");
     assertThat(batch.events())
         .containsExactly(
@@ -140,6 +142,54 @@ class TelegramUpdateSourceTest {
   }
 
   @ParameterizedTest
+  @CsvSource(
+      value = {
+        "\"document\":null,\"sticker\":{}|sticker",
+        "\"document\":null,\"sticker\":null,\"photo\":{}|photo",
+        "\"document\":null,\"sticker\":null,\"photo\":null|message"
+      },
+      delimiter = '|')
+  void ignoresExplicitJsonNullWhenResolvingAttachment(String content, String kind) {
+    stubUpdates(message(1, content));
+    assertThat(source.fetch("").events())
+        .containsExactly(new IncomingEvent.Unsupported(Channel.TELEGRAM, "1", FROM, kind));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"  /start", " Привет ", "   "})
+  void preservesOriginalText(String text) {
+    stubUpdates(message(1, "\"text\":" + new ObjectMapper().valueToTree(text)));
+    assertThat(source.fetch("").events())
+        .containsExactly(new IncomingEvent.Text(Channel.TELEGRAM, "1", FROM, text));
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"/start@our_bot one  два  ", "/start\tone\tдва"})
+  void parsesCommandArgumentsWithoutChangingTheirContents(String text) {
+    stubUpdates(message(1, "\"text\":" + new ObjectMapper().valueToTree(text)));
+    assertThat(source.fetch("").events())
+        .containsExactly(
+            new IncomingEvent.Command(Channel.TELEGRAM, "1", FROM, "start", List.of("one", "два")));
+  }
+
+  @ParameterizedTest
+  @CsvSource(
+      value = {
+        "\"first_name\":\"Анна\"|Анна",
+        "\"last_name\":\"Иванова\"|Иванова",
+        "\"username\":\"anna\"|anna",
+        "\"first_name\":\"Анна\",\"last_name\":\"Иванова\"|Анна Иванова"
+      },
+      delimiter = '|')
+  void resolvesDisplayNameFromAvailableUserFields(String fields, String expected) {
+    String user = "{\"id\":4500000001,\"is_bot\":false," + fields + "}";
+    stubUpdates(message(1, "\"text\":\"Привет\"").replace(USER, user));
+    assertThat(source.fetch("").events())
+        .extracting(event -> event.from().displayName())
+        .containsExactly(expected);
+  }
+
+  @ParameterizedTest
   @ValueSource(strings = {"group", "supergroup", "channel"})
   void advancesPastIgnoredChats(String type) {
     stubUpdates(message(20, "\"text\":\"hello\"").replace("private", type));
@@ -147,9 +197,9 @@ class TelegramUpdateSourceTest {
   }
 
   @ParameterizedTest
-  @ValueSource(strings = {"/", "/@our_bot"})
+  @ValueSource(strings = {"/", "/@our_bot", "/ start", "/\tstart", "/   "})
   void handlesEmptyCommand(String text) {
-    stubUpdates(message(1, "\"text\":\"" + text + "\""));
+    stubUpdates(message(1, "\"text\":" + new ObjectMapper().valueToTree(text)));
     assertThat(source.fetch("").events())
         .containsExactly(new IncomingEvent.Unsupported(Channel.TELEGRAM, "1", FROM, "command"));
   }
