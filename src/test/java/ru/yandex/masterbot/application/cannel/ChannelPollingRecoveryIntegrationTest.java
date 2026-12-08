@@ -49,6 +49,8 @@ class ChannelPollingRecoveryIntegrationTest extends AbstractIntegrationTest {
 
   private IncomingEvent event;
 
+  private AtomicInteger fetchCount;
+
   @BeforeEach
   void setUp() {
     inboxRepository.deleteAll();
@@ -56,14 +58,16 @@ class ChannelPollingRecoveryIntegrationTest extends AbstractIntegrationTest {
     event =
         new IncomingEvent.Text(
             CHANNEL, "update-1", new ChannelUserRef(CHANNEL, "user-1", "chat-1", "Test"), "Привет");
+
+    fetchCount = new AtomicInteger();
   }
 
   @Test
   void retriesBatchAfterCursorSaveFailureWithoutRepeatingBusinessProcessing() {
 
-    // Источник дважды возвращает одну и ту же пачку.
-    // Это имитирует повторное получение события после отказа.
-    UpdateSource source = getSource();
+    // Источник повторно возвращает одну и ту же пачку,
+    // пока курсор не будет успешно сохранён.
+    UpdateSource source = getSource(fetchCount);
 
     // Первый вызов save() завершается ошибкой.
     // Второй вызов успешно сохраняет новый курсор.
@@ -72,7 +76,11 @@ class ChannelPollingRecoveryIntegrationTest extends AbstractIntegrationTest {
     ChannelLock channelLock = mock(ChannelLock.class);
     ChannelPollingHealth pollingHealth = mock(ChannelPollingHealth.class);
 
+    // Разрешаем lifecycle получить распределённую блокировку канала.
     when(channelLock.tryAcquire(CHANNEL)).thenReturn(true);
+
+    // Подтверждаем, что lifecycle удерживает блокировку на протяжении polling-цикла.
+    when(channelLock.isHeld(CHANNEL)).thenReturn(true);
 
     AppProperties.Polling properties =
         new AppProperties.Polling(
@@ -94,15 +102,23 @@ class ChannelPollingRecoveryIntegrationTest extends AbstractIntegrationTest {
           .atMost(Duration.ofSeconds(5))
           .untilAsserted(() -> Assertions.assertEquals(NEXT_CURSOR, cursorStore.get(CHANNEL)));
 
+      // Проверяем, что после ошибки сохранения источник был вызван повторно.
+      await()
+          .atMost(Duration.ofSeconds(2))
+          .untilAsserted(() -> Assertions.assertTrue(fetchCount.get() >= 2));
+
     } finally {
       lifecycle.stop();
     }
 
-    // Курсор продвинулся только после успешной обработки повторной пачки.
+    // Курсор продвинулся только после успешной обработки пачки.
     Assertions.assertEquals(NEXT_CURSOR, cursorStore.get(CHANNEL));
 
-    // Событие было получено повторно.
-    Assertions.assertTrue(cursorStore.saveAttempts() >= 2);
+    // Первая попытка сохранения завершилась ошибкой, вторая — успешно.
+    Assertions.assertEquals(2, cursorStore.saveAttempts());
+
+    // Пачка была получена повторно.
+    Assertions.assertTrue(fetchCount.get() >= 2);
 
     // Несмотря на повторную доставку, бизнес-логика выполнилась только один раз.
     verify(dialogService, times(1)).onEvent(event);
@@ -120,8 +136,7 @@ class ChannelPollingRecoveryIntegrationTest extends AbstractIntegrationTest {
     verify(channelLock, times(1)).release(CHANNEL);
   }
 
-  private @NonNull UpdateSource getSource() {
-    AtomicInteger fetchCount = new AtomicInteger();
+  private UpdateSource getSource(AtomicInteger fetchCount) {
 
     return new UpdateSource() {
 
@@ -135,12 +150,10 @@ class ChannelPollingRecoveryIntegrationTest extends AbstractIntegrationTest {
         fetchCount.incrementAndGet();
 
         if (INITIAL_CURSOR.equals(cursor)) {
-          // Первая и повторная попытки получают одно и то же событие.
           return new Batch(List.of(event), NEXT_CURSOR);
         }
 
         if (NEXT_CURSOR.equals(cursor)) {
-          // После успешного сохранения курсора новых событий нет.
           return new Batch(List.of(), NEXT_CURSOR);
         }
 

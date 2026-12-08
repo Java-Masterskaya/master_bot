@@ -65,6 +65,10 @@ class ChannelPollingLifecycleTest {
     // Блокировка должна удерживаться до остановки polling-потока.
     when(channelLock.tryAcquire(channel)).thenReturn(true);
 
+    // Подтверждаем, что lifecycle удерживает блокировку.
+    // Проверка выполняется перед чтением, обработкой и сохранением курсора.
+    when(channelLock.isHeld(channel)).thenReturn(true);
+
     // Первый вызов — начальный курсор, последующие — актуальный курсор.
     when(cursorStore.get(channel)).thenReturn("cursor-1", "cursor-2");
   }
@@ -123,8 +127,8 @@ class ChannelPollingLifecycleTest {
       lifecycle.stop();
     }
 
-    // После остановки polling больше не может сохранить курсор.
-    // При RETRY_WAIT вся пачка должна быть получена повторно.
+    // После RETRY_WAIT курсор не должен продвигаться.
+    // При следующем polling событие должно быть получено повторно.
     verify(cursorStore, never()).save(any(), anyString());
 
     verify(channelLock, times(1)).tryAcquire(channel);
@@ -132,16 +136,18 @@ class ChannelPollingLifecycleTest {
   }
 
   @Test
-  void shouldStopPollingThread() throws Exception {
+  void shouldStopPollingThreadAfterCurrentFetchCompletes() throws Exception {
     CountDownLatch fetchStarted = new CountDownLatch(1);
+    CountDownLatch releaseFetch = new CountDownLatch(1);
+    CountDownLatch stopFinished = new CountDownLatch(1);
 
     when(source.fetch(anyString()))
         .thenAnswer(invocation -> {
           fetchStarted.countDown();
 
           // Имитируем долгий запрос к polling API.
-          // CountDownLatch.await() реагирует на interrupt.
-          new CountDownLatch(1).await();
+          // Graceful shutdown не прерывает текущий fetch.
+          releaseFetch.await();
 
           return new UpdateSource.Batch(List.of(), "cursor-2");
         });
@@ -150,17 +156,50 @@ class ChannelPollingLifecycleTest {
         new ChannelPollingLifecycle(
             source, cursorStore, processor, properties, channelLock, pollingHealth);
 
-    lifecycle.start();
+    Thread stopper = null;
 
     try {
+      lifecycle.start();
+
       // Ждём, пока polling-поток действительно войдёт в fetch().
       boolean started = fetchStarted.await(2, TimeUnit.SECONDS);
 
       assertTrue(started, "Polling должен начать fetch");
 
+      // Запрашиваем остановку из отдельного потока.
+      // stop() должен дождаться завершения текущего fetch().
+      stopper =
+          Thread.ofVirtual()
+              .start(() -> {
+                try {
+                  lifecycle.stop();
+                } finally {
+                  stopFinished.countDown();
+                }
+              });
+
+      // Пока fetch заблокирован, остановка не должна завершиться.
+      assertFalse(
+          stopFinished.await(100, TimeUnit.MILLISECONDS),
+          "Polling не должен завершиться до окончания текущего fetch");
+
+      // Разрешаем fetch завершиться.
+      releaseFetch.countDown();
+
+      assertTrue(
+          stopFinished.await(2, TimeUnit.SECONDS),
+          "stop() должен дождаться завершения polling-потока");
+
+      stopper.join();
+
     } finally {
-      // stop() должен прервать fetch, дождаться завершения потока
-      // и освободить распределённую блокировку.
+      // Не оставляем fetch заблокированным даже при падении assertion.
+      releaseFetch.countDown();
+
+      if (stopper != null && stopper.isAlive()) {
+        stopper.join(2_000);
+      }
+
       lifecycle.stop();
     }
 
@@ -171,11 +210,16 @@ class ChannelPollingLifecycleTest {
   }
 
   @Test
-  void shouldNotAcquireLockMoreThanOnceDuringPolling() {
-    var firstBatch = new UpdateSource.Batch(List.of(), "cursor-1");
-    var secondBatch = new UpdateSource.Batch(List.of(), "cursor-1");
+  void shouldNotAcquireLockMoreThanOnceDuringPolling() throws InterruptedException {
+    CountDownLatch fetchesStarted = new CountDownLatch(2);
 
-    when(source.fetch(anyString())).thenReturn(firstBatch, secondBatch);
+    var emptyBatch = new UpdateSource.Batch(List.of(), "cursor-1");
+
+    when(source.fetch(anyString()))
+        .thenAnswer(invocation -> {
+          fetchesStarted.countDown();
+          return emptyBatch;
+        });
 
     var lifecycle =
         new ChannelPollingLifecycle(
@@ -185,7 +229,9 @@ class ChannelPollingLifecycleTest {
       lifecycle.start();
 
       // Ждём нескольких обращений к источнику.
-      verify(source, timeout(2_000).atLeast(2)).fetch(anyString());
+      assertTrue(
+          fetchesStarted.await(2, TimeUnit.SECONDS),
+          "Polling должен выполнить несколько запросов к источнику");
 
     } finally {
       lifecycle.stop();

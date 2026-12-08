@@ -11,8 +11,8 @@ import ru.yandex.masterbot.domain.channel.Channel;
 /**
  * Хранит текущее состояние polling для каждого канала.
  *
- * <p>Отслеживает состояние polling-потока, наличие распределённой блокировки, время последнего
- * успешного опроса и последнюю ошибку.
+ * <p>Отслеживает состояние polling-потока, наличие распределённой блокировки, факт ожидания
+ * блокировки, время последнего успешного опроса и последнюю ошибку.
  *
  * <p>Используется ChannelHealthIndicator для формирования health-статуса и предоставления
  * информации через Spring Boot Actuator.
@@ -41,17 +41,43 @@ public class ChannelPollingHealth {
    * <p>Показывает, что текущий экземпляр приложения владеет блокировкой канала.
    */
   public synchronized void markLockAcquired(Channel channel) {
-    getStatus(channel).lockAcquired = true;
+    ChannelStatus status = getStatus(channel);
+
+    status.lockAcquired = true;
+    status.waitingForLock = false;
   }
 
   /** Фиксирует освобождение распределённой блокировки. */
   public synchronized void markLockReleased(Channel channel) {
-    getStatus(channel).lockAcquired = false;
+    ChannelStatus status = getStatus(channel);
+
+    status.lockAcquired = false;
+    status.waitingForLock = false;
   }
 
-  /** Фиксирует начало работы polling-потока. */
+  /**
+   * Фиксирует начало работы polling-потока.
+   *
+   * <p>Вызывается до попытки получения распределённой блокировки, поэтому running остаётся true
+   * даже во время ожидания блокировки.
+   */
   public synchronized void markPollingStarted(Channel channel) {
-    getStatus(channel).running = true;
+    ChannelStatus status = getStatus(channel);
+
+    status.running = true;
+    status.waitingForLock = false;
+  }
+
+  /**
+   * Фиксирует ожидание освобождения распределённой блокировки.
+   *
+   * <p>Используется, когда блокировка уже удерживается другим экземпляром приложения.
+   */
+  public synchronized void markWaitingForLock(Channel channel) {
+    ChannelStatus status = getStatus(channel);
+
+    status.waitingForLock = true;
+    status.lockAcquired = false;
   }
 
   /**
@@ -61,7 +87,10 @@ public class ChannelPollingHealth {
    * markLockReleased().
    */
   public synchronized void markPollingStopped(Channel channel) {
-    getStatus(channel).running = false;
+    ChannelStatus status = getStatus(channel);
+
+    status.running = false;
+    status.waitingForLock = false;
   }
 
   /**
@@ -84,9 +113,10 @@ public class ChannelPollingHealth {
    * действительно успешный цикл.
    */
   public synchronized void markPollFailure(Channel channel, Throwable error) {
-    Objects.requireNonNull(error, "error не должен быть null");
+    Objects.requireNonNull(error, "error");
 
     ChannelStatus status = getStatus(channel);
+    status.waitingForLock = false;
 
     status.lastError =
         error.getMessage() != null ? error.getMessage() : error.getClass().getSimpleName();
@@ -109,6 +139,7 @@ public class ChannelPollingHealth {
             new ChannelSnapshot(
                 status.running,
                 status.lockAcquired,
+                status.waitingForLock,
                 status.lastSuccessfulPoll,
                 status.lastErrorAt,
                 status.lastError)));
@@ -123,6 +154,7 @@ public class ChannelPollingHealth {
     return new ChannelSnapshot(
         status.running,
         status.lockAcquired,
+        status.waitingForLock,
         status.lastSuccessfulPoll,
         status.lastErrorAt,
         status.lastError);
@@ -159,6 +191,9 @@ public class ChannelPollingHealth {
     /** Удерживает ли текущий экземпляр распределённую блокировку канала. */
     private boolean lockAcquired;
 
+    /** Ожидает ли текущий экземпляр освобождения распределённой блокировки. */
+    private boolean waitingForLock;
+
     /** Время последнего успешного получения и обработки пачки событий. */
     private Instant lastSuccessfulPoll;
 
@@ -177,6 +212,7 @@ public class ChannelPollingHealth {
   public record ChannelSnapshot(
       boolean running,
       boolean lockAcquired,
+      boolean waitingForLock,
       Instant lastSuccessfulPoll,
       Instant lastErrorAt,
       String lastError) {}

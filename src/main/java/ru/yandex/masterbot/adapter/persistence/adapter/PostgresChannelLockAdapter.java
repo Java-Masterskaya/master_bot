@@ -91,7 +91,7 @@ public class PostgresChannelLockAdapter implements ChannelLock {
    *     блокировка занята другим экземпляром
    */
   @Override
-  public synchronized boolean tryAcquire(Channel channel) {
+  public synchronized boolean tryAcquire(@NonNull Channel channel) {
     Objects.requireNonNull(channel, "channel не должен быть null");
 
     // Проверяем, не удерживает ли текущий экземпляр блокировку этого канала.
@@ -105,8 +105,9 @@ public class PostgresChannelLockAdapter implements ChannelLock {
 
       // Соединение потеряно или больше не удерживает нужную блокировку.
       // Удаляем устаревшую ссылку, чтобы не считать блокировку полученной.
-      //noinspection resource - это чтобы IDE не ругалась на Autocloseable
+      //noinspection resource
       connections.remove(channel);
+
       // Принудительно закрываем старую DB-сессию.
       // Это исключает возврат потенциально удерживающего lock соединения в пул.
       abortQuietly(existing);
@@ -160,6 +161,46 @@ public class PostgresChannelLockAdapter implements ChannelLock {
   }
 
   /**
+   * Проверяет, удерживает ли текущий экземпляр блокировку указанного канала.
+   *
+   * <p>Проверка выполняется через то же JDBC-соединение, на котором была получена advisory lock.
+   * Наличие соединения в локальной карте само по себе не гарантирует, что PostgreSQL-сессия
+   * продолжает удерживать блокировку.
+   *
+   * <p>Если соединение потеряно или проверка завершилась ошибкой, оно удаляется из локального
+   * хранилища и принудительно закрывается.
+   *
+   * @param channel канал, блокировку которого необходимо проверить
+   * @return true, если текущая PostgreSQL-сессия удерживает блокировку канала
+   */
+  @Override
+  public synchronized boolean isHeld(@NonNull Channel channel) {
+    Objects.requireNonNull(channel, "channel не должен быть null");
+
+    Connection connection = connections.get(channel);
+
+    if (connection == null) {
+      return false;
+    }
+
+    if (isConnectionValid(connection, channel)) {
+      return true;
+    }
+
+    // Не считаем блокировку удерживаемой, если проверка не подтвердила владение.
+    //noinspection resource
+    connections.remove(channel);
+
+    // Соединение больше нельзя безопасно возвращать в пул:
+    // его состояние относительно advisory lock неизвестно.
+    abortQuietly(connection);
+
+    log.warn("Экземпляр потерял advisory lock канала {}", channel);
+
+    return false;
+  }
+
+  /**
    * Освобождает блокировку указанного канала.
    *
    * <p>Сначала извлекает удерживаемое соединение из локального хранилища, затем выполняет
@@ -171,7 +212,7 @@ public class PostgresChannelLockAdapter implements ChannelLock {
    * @param channel канал, блокировку которого необходимо освободить
    */
   @Override
-  public synchronized void release(Channel channel) {
+  public synchronized void release(@NonNull Channel channel) {
     Objects.requireNonNull(channel, "channel не должен быть null");
 
     // Удаляем соединение из локального хранилища.

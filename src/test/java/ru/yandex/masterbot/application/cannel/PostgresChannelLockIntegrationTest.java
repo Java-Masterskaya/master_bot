@@ -34,26 +34,10 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
   void secondPollingInstanceAcquiresLockAfterFirstInstanceStops() throws Exception {
 
     // Два независимых экземпляра адаптера используют разные JDBC-соединения.
-    // PostgreSQL должен разрешить получить блокировку только одному из них.
+    // PostgreSQL разрешает получить блокировку только одному из них.
     PostgresChannelLockAdapter firstChannelLock = new PostgresChannelLockAdapter(dataSource);
 
     PostgresChannelLockAdapter secondChannelLock = new PostgresChannelLockAdapter(dataSource);
-
-    assertTrue(
-        firstChannelLock.tryAcquire(CHANNEL),
-        "Первый адаптер должен получить PostgreSQL advisory lock");
-
-    assertFalse(
-        secondChannelLock.tryAcquire(CHANNEL),
-        "Второй адаптер не должен получить уже занятую блокировку");
-
-    firstChannelLock.release(CHANNEL);
-
-    assertTrue(
-        secondChannelLock.tryAcquire(CHANNEL),
-        "Второй адаптер должен получить блокировку после освобождения первым");
-
-    secondChannelLock.release(CHANNEL);
 
     ChannelCursorStore cursorStore = mock(ChannelCursorStore.class);
 
@@ -65,7 +49,7 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
 
     when(cursorStore.get(CHANNEL)).thenReturn(CURSOR);
 
-    // Первый источник сигнализирует, когда первый polling действительно начал работу.
+    // Первый источник сигнализирует, когда первый polling начал работу.
     CountDownLatch firstFetchStarted = new CountDownLatch(1);
 
     // Второй источник сигнализирует о начале polling второго экземпляра.
@@ -100,18 +84,37 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
       assertTrue(
           firstFetchStarted.await(5, TimeUnit.SECONDS), "Первый экземпляр должен начать polling");
 
+      // Дополнительно проверяем владение PostgreSQL advisory lock.
+      assertTrue(
+          firstChannelLock.isHeld(CHANNEL), "Первый адаптер должен удерживать advisory lock");
+
+      assertFalse(
+          secondChannelLock.isHeld(CHANNEL), "Второй адаптер не должен удерживать advisory lock");
+
       // Запускаем второй экземпляр.
       secondLifecycle.start();
 
-      // Даём второму экземпляру время на несколько попыток захватить блокировку.
       // Пока первый экземпляр работает, второй не должен начать polling.
       assertFalse(
           secondFetchStarted.await(500, TimeUnit.MILLISECONDS),
           "Второй экземпляр не должен опрашивать канал, пока блокировка занята");
 
+      // Проверяем, что первый экземпляр всё ещё владеет блокировкой.
+      assertTrue(
+          firstChannelLock.isHeld(CHANNEL),
+          "Первый экземпляр должен продолжать удерживать advisory lock");
+
+      assertFalse(
+          secondChannelLock.isHeld(CHANNEL),
+          "Второй экземпляр не должен получить занятую блокировку");
+
       // Останавливаем первый экземпляр.
-      // Его lifecycle должен освободить PostgreSQL Advisory Lock.
+      // Lifecycle должен освободить PostgreSQL advisory lock.
       firstLifecycle.stop();
+
+      assertFalse(
+          firstChannelLock.isHeld(CHANNEL),
+          "Первый адаптер должен освободить advisory lock после остановки");
 
       // После освобождения блокировки второй экземпляр должен получить её
       // и начать polling.
@@ -119,15 +122,30 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
           secondFetchStarted.await(5, TimeUnit.SECONDS),
           "Второй экземпляр должен начать polling после освобождения блокировки");
 
+      assertTrue(secondChannelLock.isHeld(CHANNEL), "Второй адаптер должен получить advisory lock");
+
     } finally {
       // Останавливаем оба lifecycle, чтобы не оставлять фоновые потоки.
       firstLifecycle.stop();
       secondLifecycle.stop();
+
+      // Дополнительно освобождаем блокировки, если lifecycle завершился
+      // раньше ожидаемого или тест упал до штатного освобождения.
+      firstChannelLock.release(CHANNEL);
+      secondChannelLock.release(CHANNEL);
     }
 
     assertFalse(firstLifecycle.isRunning(), "Первый polling должен быть остановлен");
 
     assertFalse(secondLifecycle.isRunning(), "Второй polling должен быть остановлен");
+
+    assertFalse(
+        firstChannelLock.isHeld(CHANNEL),
+        "Первый адаптер не должен удерживать advisory lock после завершения теста");
+
+    assertFalse(
+        secondChannelLock.isHeld(CHANNEL),
+        "Второй адаптер не должен удерживать advisory lock после завершения теста");
   }
 
   /**
