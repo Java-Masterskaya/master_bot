@@ -248,14 +248,19 @@ public class PostgresChannelLockAdapter implements ChannelLock {
       }
 
     } catch (SQLException exception) {
-      log.error("Ошибка освобождения блокировки канала {}", channel, exception);
+      // Если соединение уже потеряно, ошибка unlock является ожидаемым следствием
+      // завершения или разрыва PostgreSQL-сессии.
+      if (isConnectionAvailable(connection)) {
+        // Соединение доступно, но unlock завершился ошибкой.
+        // Это действительно проблема освобождения блокировки.
+        log.error("Ошибка освобождения блокировки канала {}", channel, exception);
+      } else {
+        // Соединение уже потеряно. PostgreSQL освободит session-level lock
+        // при завершении соответствующей сессии.
+        log.debug("Соединение канала {} уже потеряно при освобождении блокировки", channel);
+      }
 
-      /*
-       * Если unlock завершился ошибкой, соединение нельзя
-       * просто вернуть в пул: session-level lock может остаться.
-       * Принудительное прерывание соединения должно завершить PostgreSQL-сессию
-       * и тем самым освободить удерживаемые ею advisory locks.
-       */
+      // Не возвращаем соединение в пул, так как результат unlock неизвестен.
       abortQuietly(connection);
       return;
     }
@@ -296,6 +301,23 @@ public class PostgresChannelLockAdapter implements ChannelLock {
 
     } catch (SQLException exception) {
       log.warn("Потеряно соединение или блокировка канала {}", channel, exception);
+      return false;
+    }
+  }
+
+  /**
+   * Проверяет, доступно ли соединение после ошибки освобождения блокировки.
+   *
+   * <p>Используется только для выбора уровня логирования. Даже если соединение недоступно,
+   * вызывается abortQuietly(), поскольку состояние серверной сессии может быть неизвестно.
+   *
+   * @param connection соединение, доступность которого необходимо проверить
+   * @return true, если соединение доступно
+   */
+  private boolean isConnectionAvailable(Connection connection) {
+    try {
+      return !connection.isClosed() && connection.isValid(2);
+    } catch (SQLException | RuntimeException exception) {
       return false;
     }
   }
@@ -359,7 +381,7 @@ public class PostgresChannelLockAdapter implements ChannelLock {
     try {
       // Runnable::run выполняет abort непосредственно в текущем потоке.
       connection.abort(Runnable::run);
-    } catch (SQLException exception) {
+    } catch (SQLException | RuntimeException exception) {
       log.error(
           "КРИТИЧЕСКАЯ ОШИБКА: не удалось принудительно закрыть соединение. "
               + "Блокировка PostgreSQL может остаться занятой.",
