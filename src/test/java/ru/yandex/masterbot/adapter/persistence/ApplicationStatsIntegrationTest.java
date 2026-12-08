@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -18,6 +19,11 @@ class ApplicationStatsIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ApplicationStatsQuery statsQuery;
+
+  @BeforeEach
+  void clearApplications() {
+    jdbc.update("DELETE FROM applications");
+  }
 
   @Test
   void aggregatesCountsWindowsAndFirstDecisionAcrossApplications() {
