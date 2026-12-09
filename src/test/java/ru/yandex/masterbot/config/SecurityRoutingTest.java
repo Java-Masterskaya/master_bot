@@ -19,6 +19,7 @@ import ru.yandex.masterbot.adapter.http.admin.ApplicationController;
 import ru.yandex.masterbot.adapter.http.admin.StatsController;
 import ru.yandex.masterbot.adapter.http.intake.IntakeApplicationMapper;
 import ru.yandex.masterbot.adapter.http.intake.IntakeController;
+import ru.yandex.masterbot.application.admin.ApplicationListService;
 import ru.yandex.masterbot.application.intake.IntakeApplicationService;
 import ru.yandex.masterbot.port.ApplicationStatsQuery;
 
@@ -49,6 +50,7 @@ class SecurityRoutingTest {
   @MockitoBean private ApplicationStatsQuery statsQuery;
 
   @MockitoBean IntakeApplicationService intakeApplicationService;
+  @MockitoBean ApplicationListService applicationListService;
 
   /*
   Моки фильтров: контекст поднимается, но аутентификацию они не ставят.

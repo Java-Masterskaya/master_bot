@@ -1,19 +1,28 @@
 package ru.yandex.masterbot.adapter.http.admin;
 
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import ru.yandex.masterbot.adapter.http.error.GlobalExceptionHandler;
+import ru.yandex.masterbot.application.admin.ApplicationListService;
 import ru.yandex.masterbot.config.SecurityConfig;
+import ru.yandex.masterbot.port.ApplicationListQuery;
 
 @WebMvcTest(ApplicationController.class)
 @Import({SecurityConfig.class, GlobalExceptionHandler.class})
@@ -21,12 +30,41 @@ import ru.yandex.masterbot.config.SecurityConfig;
     properties = {"app.admin.token=admin-secret-token", "app.intake.token=intake-secret-token"})
 class ApplicationControllerTest {
 
+  @MockitoBean private ApplicationListService applicationListService;
+
   private static final String ADMIN_TOKEN = "admin-secret-token";
 
   @Autowired private MockMvc mockMvc;
 
   @Test
-  void getApplicationsReturnsNotImplemented() throws Exception {
+  void getApplicationsReturnsPage() throws Exception {
+    UUID applicationId = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
+    Instant createdAt = Instant.parse("2026-11-24T10:00:00Z");
+
+    ApplicationListService.Page page =
+        new ApplicationListService.Page(
+            List.of(
+                new ApplicationListQuery.Item(
+                    applicationId,
+                    123L,
+                    "CRM для отдела продаж",
+                    "LANDING",
+                    "IN_REVIEW",
+                    "Иван Иванов",
+                    createdAt)),
+            "next-page-cursor");
+
+    when(applicationListService.list(
+            eq("IN_REVIEW"),
+            eq("LANDING"),
+            eq("ACCEPT"),
+            eq(Instant.parse("2026-11-01T00:00:00Z")),
+            eq(Instant.parse("2026-11-23T23:59:59Z")),
+            eq("CRM"),
+            eq("next-page-cursor"),
+            eq(50)))
+        .thenReturn(page);
+
     mockMvc
         .perform(
             get("/api/v1/applications")
@@ -36,11 +74,30 @@ class ApplicationControllerTest {
                 .queryParam("recommendation", "ACCEPT")
                 .queryParam("createdFrom", "2026-11-01T00:00:00Z")
                 .queryParam("createdTo", "2026-11-23T23:59:59Z")
-                .queryParam("requester", "ivanov")
                 .queryParam("q", "CRM")
                 .queryParam("cursor", "next-page-cursor")
                 .queryParam("limit", "50"))
-        .andExpect(status().isNotImplemented());
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.items.length()").value(1))
+        .andExpect(jsonPath("$.items[0].id").value(applicationId.toString()))
+        .andExpect(jsonPath("$.items[0].number").value(123))
+        .andExpect(jsonPath("$.items[0].title").value("CRM для отдела продаж"))
+        .andExpect(jsonPath("$.items[0].source").value("LANDING"))
+        .andExpect(jsonPath("$.items[0].status").value("IN_REVIEW"))
+        .andExpect(jsonPath("$.items[0].requesterName").value("Иван Иванов"))
+        .andExpect(jsonPath("$.items[0].createdAt").value("2026-11-24T10:00:00Z"))
+        .andExpect(jsonPath("$.nextCursor").value("next-page-cursor"));
+
+    verify(applicationListService)
+        .list(
+            "IN_REVIEW",
+            "LANDING",
+            "ACCEPT",
+            Instant.parse("2026-11-01T00:00:00Z"),
+            Instant.parse("2026-11-23T23:59:59Z"),
+            "CRM",
+            "next-page-cursor",
+            50);
   }
 
   @Test
