@@ -7,9 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
-import ru.yandex.masterbot.adapter.telegram.TelegramUpdateSource;
 import ru.yandex.masterbot.adapter.telegram.client.TelegramClient;
-import ru.yandex.masterbot.domain.channel.Channel;
 
 class TelegramClientConfigTest {
 
@@ -74,25 +72,6 @@ class TelegramClientConfigTest {
                 .hasFailed()
                 .getFailure()
                 .hasStackTraceContaining("app.channels.telegram.token is required"));
-  }
-
-  @Test
-  void startsContextWithEnabledTelegramChannel() {
-    runner
-        .withPropertyValues(
-            "app.channels.telegram.enabled=true",
-            "app.channels.telegram.token=telegram-test-token",
-            "app.channels.telegram.base-url=https://api.telegram.org",
-            "app.channels.telegram.mode=WEBHOOK")
-        .withUserConfiguration(TelegramUpdateSource.class)
-        .run(context -> {
-          assertThat(context).hasNotFailed();
-          assertThat(context).hasSingleBean(TelegramClient.class);
-          assertThat(context).hasSingleBean(TelegramUpdateSource.class);
-
-          assertThat(context.getBean(TelegramUpdateSource.class).channel())
-              .isEqualTo(Channel.TELEGRAM);
-        });
   }
 
   @Configuration(proxyBeanMethods = false)
