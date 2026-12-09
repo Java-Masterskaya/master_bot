@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.util.Map;
 import org.junit.jupiter.api.BeforeEach;
@@ -16,6 +17,8 @@ import ru.yandex.masterbot.domain.channel.Channel;
 
 class ChannelHealthIndicatorTest {
 
+  private static final Instant SUCCESSFUL_POLL_TIME = Instant.parse("2026-12-08T10:00:00Z");
+
   private ChannelPollingHealth pollingHealth;
   private AppProperties appProperties;
   private ChannelHealthIndicator healthIndicator;
@@ -24,33 +27,16 @@ class ChannelHealthIndicatorTest {
   void setUp() {
     pollingHealth = mock(ChannelPollingHealth.class);
 
-    AppProperties.Channel telegram = pollingChannel();
-    AppProperties.Channel yandex360 = pollingChannel();
-
-    // Для теста не нужны остальные настройки приложения.
-    // Они не участвуют в работе ChannelHealthIndicator.
-    appProperties =
-        new AppProperties(
-            null,
-            null,
-            null,
-            null,
-            new AppProperties.Channels(telegram, yandex360),
-            null,
-            null,
-            null);
-
+    appProperties = appProperties(pollingChannel(), pollingChannel());
     healthIndicator = new ChannelHealthIndicator(pollingHealth, appProperties);
   }
 
   @Test
   void shouldReflectPollingStatusTransitions() {
-    Instant successfulPollTime = Instant.parse("2026-12-08T10:00:00Z");
-
     // 1. Экземпляр запущен, но ожидает освобождения advisory lock.
     mockSnapshots(
         snapshot(true, false, true, null, null, null),
-        snapshot(true, true, false, successfulPollTime, null, null));
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null));
 
     Health standbyHealth = healthIndicator.health();
 
@@ -58,11 +44,10 @@ class ChannelHealthIndicatorTest {
     assertChannelStatus(standbyHealth, Channel.TELEGRAM, "STANDBY", "UP");
 
     // 2. Lock получен, но успешного опроса ещё не было.
-    // Второй включённый канал имеет UP, но UNKNOWN первого канала
-    // переводит общий статус в UNKNOWN.
+    // UNKNOWN первого канала переводит общий статус в UNKNOWN.
     mockSnapshots(
         snapshot(true, true, false, null, null, null),
-        snapshot(true, true, false, successfulPollTime, null, null));
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null));
 
     Health initialHealth = healthIndicator.health();
 
@@ -71,8 +56,8 @@ class ChannelHealthIndicatorTest {
 
     // 3. Первый опрос успешно завершился.
     mockSnapshots(
-        snapshot(true, true, false, successfulPollTime, null, null),
-        snapshot(true, true, false, successfulPollTime, null, null));
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null));
 
     Health activeHealth = healthIndicator.health();
 
@@ -81,9 +66,10 @@ class ChannelHealthIndicatorTest {
 
     // 4. Во время опроса произошла ошибка.
     Instant errorTime = Instant.parse("2026-12-08T10:01:00Z");
+
     mockSnapshots(
-        snapshot(true, true, false, successfulPollTime, errorTime, "Polling failed"),
-        snapshot(true, true, false, successfulPollTime, null, null));
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, errorTime, "Polling failed"),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null));
 
     Health failedHealth = healthIndicator.health();
 
@@ -91,9 +77,11 @@ class ChannelHealthIndicatorTest {
     assertChannelStatus(failedHealth, Channel.TELEGRAM, "ACTIVE", "DOWN");
 
     // 5. Следующий успешный опрос сбрасывает ошибку.
+    Instant recoveredPollTime = Instant.parse("2026-12-08T10:02:00Z");
+
     mockSnapshots(
-        snapshot(true, true, false, errorTime, null, null),
-        snapshot(true, true, false, successfulPollTime, null, null));
+        snapshot(true, true, false, recoveredPollTime, null, null),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null));
 
     Health recoveredHealth = healthIndicator.health();
 
@@ -102,8 +90,8 @@ class ChannelHealthIndicatorTest {
 
     // 6. Polling-поток остановился.
     mockSnapshots(
-        snapshot(false, false, false, errorTime, null, null),
-        snapshot(true, true, false, successfulPollTime, null, null));
+        snapshot(false, false, false, recoveredPollTime, null, null),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null));
 
     Health stoppedHealth = healthIndicator.health();
 
@@ -129,7 +117,7 @@ class ChannelHealthIndicatorTest {
   @Test
   void shouldReturnUnknownWhenAtLeastOnePollingChannelIsUnknown() {
     mockSnapshots(
-        snapshot(true, true, false, Instant.now(), null, null),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null),
         snapshot(true, true, false, null, null, null));
 
     Health health = healthIndicator.health();
@@ -155,7 +143,7 @@ class ChannelHealthIndicatorTest {
   @Test
   void shouldReturnUpWhenOneChannelIsActiveAndAnotherIsWaitingForLock() {
     mockSnapshots(
-        snapshot(true, true, false, Instant.now(), null, null),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null),
         snapshot(true, false, true, null, null, null));
 
     Health health = healthIndicator.health();
@@ -166,26 +154,31 @@ class ChannelHealthIndicatorTest {
   }
 
   @Test
+  void shouldReturnDownWhenStandbyChannelHasUnresolvedError() {
+    Instant errorTime = Instant.parse("2026-12-08T10:01:00Z");
+
+    mockSnapshots(
+        snapshot(true, false, true, null, errorTime, "Lock connection lost"),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null));
+
+    Health health = healthIndicator.health();
+
+    assertThat(health.getStatus()).isEqualTo(Status.DOWN);
+    assertChannelStatus(health, Channel.TELEGRAM, "STANDBY", "DOWN");
+    assertChannelStatus(health, Channel.YANDEX360, "ACTIVE", "UP");
+  }
+
+  @Test
   void shouldIgnoreDisabledChannelWhenCalculatingOverallHealth() {
     AppProperties.Channel telegram = pollingChannel();
     AppProperties.Channel disabledYandex =
         new AppProperties.Channel(false, "http://localhost", "token", AppProperties.Mode.POLLING);
 
-    appProperties =
-        new AppProperties(
-            null,
-            null,
-            null,
-            null,
-            new AppProperties.Channels(telegram, disabledYandex),
-            null,
-            null,
-            null);
-
+    appProperties = appProperties(telegram, disabledYandex);
     healthIndicator = new ChannelHealthIndicator(pollingHealth, appProperties);
 
     mockSnapshots(
-        snapshot(true, true, false, Instant.now(), null, null),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null),
         snapshot(false, false, false, null, null, null));
 
     Health health = healthIndicator.health();
@@ -201,21 +194,11 @@ class ChannelHealthIndicatorTest {
     AppProperties.Channel yandexWebhook =
         new AppProperties.Channel(true, "http://localhost", "token", AppProperties.Mode.WEBHOOK);
 
-    appProperties =
-        new AppProperties(
-            null,
-            null,
-            null,
-            null,
-            new AppProperties.Channels(telegram, yandexWebhook),
-            null,
-            null,
-            null);
-
+    appProperties = appProperties(telegram, yandexWebhook);
     healthIndicator = new ChannelHealthIndicator(pollingHealth, appProperties);
 
     mockSnapshots(
-        snapshot(true, true, false, Instant.now(), null, null),
+        snapshot(true, true, false, SUCCESSFUL_POLL_TIME, null, null),
         snapshot(false, false, false, null, null, null));
 
     Health health = healthIndicator.health();
@@ -234,17 +217,7 @@ class ChannelHealthIndicatorTest {
     AppProperties.Channel yandexWebhook =
         new AppProperties.Channel(true, "http://localhost", "token", AppProperties.Mode.WEBHOOK);
 
-    appProperties =
-        new AppProperties(
-            null,
-            null,
-            null,
-            null,
-            new AppProperties.Channels(telegramWebhook, yandexWebhook),
-            null,
-            null,
-            null);
-
+    appProperties = appProperties(telegramWebhook, yandexWebhook);
     healthIndicator = new ChannelHealthIndicator(pollingHealth, appProperties);
 
     mockSnapshots(
@@ -266,17 +239,7 @@ class ChannelHealthIndicatorTest {
     AppProperties.Channel disabledYandex =
         new AppProperties.Channel(false, "http://localhost", "token", AppProperties.Mode.POLLING);
 
-    appProperties =
-        new AppProperties(
-            null,
-            null,
-            null,
-            null,
-            new AppProperties.Channels(disabledTelegram, disabledYandex),
-            null,
-            null,
-            null);
-
+    appProperties = appProperties(disabledTelegram, disabledYandex);
     healthIndicator = new ChannelHealthIndicator(pollingHealth, appProperties);
 
     mockSnapshots(
@@ -295,17 +258,7 @@ class ChannelHealthIndicatorTest {
     AppProperties.Channel yandexWebhook =
         new AppProperties.Channel(true, "http://localhost", "token", AppProperties.Mode.WEBHOOK);
 
-    appProperties =
-        new AppProperties(
-            null,
-            null,
-            null,
-            null,
-            new AppProperties.Channels(telegram, yandexWebhook),
-            null,
-            null,
-            null);
-
+    appProperties = appProperties(telegram, yandexWebhook);
     healthIndicator = new ChannelHealthIndicator(pollingHealth, appProperties);
 
     when(pollingHealth.snapshot())
@@ -315,6 +268,24 @@ class ChannelHealthIndicatorTest {
 
     // Включённый polling-канал отсутствует в ChannelPollingHealth.
     assertThat(health.getStatus()).isEqualTo(Status.UNKNOWN);
+  }
+
+  private AppProperties appProperties(
+      AppProperties.Channel telegram, AppProperties.Channel yandex360) {
+    return new AppProperties(
+        new AppProperties.Db("jdbc:postgresql://localhost:5432/test", "test", "test"),
+        new AppProperties.Token("admin-token"),
+        new AppProperties.Token("intake-token"),
+        new AppProperties.Nats("nats://localhost:4222", null, null),
+        new AppProperties.Channels(telegram, yandex360),
+        new AppProperties.Polling(
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(30),
+            Duration.ofSeconds(1),
+            Duration.ofSeconds(5),
+            0.1),
+        new AppProperties.ManagersChat("telegram", "123"),
+        new AppProperties.Evaluation(false));
   }
 
   private void mockSnapshots(

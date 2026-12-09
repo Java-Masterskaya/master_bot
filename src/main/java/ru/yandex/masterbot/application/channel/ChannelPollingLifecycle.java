@@ -229,90 +229,110 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   /**
    * Основной цикл работы polling-потока.
    *
-   * <p>Сначала пытается получить распределённую блокировку. Если блокировка занята, экземпляр
-   * остаётся в STANDBY и повторяет попытки с exponential backoff.
+   * <p>Поток постоянно пытается получить распределённую блокировку. После её получения выполняет
+   * polling, пока блокировка доступна.
    *
-   * <p>После получения блокировки запускается основной цикл polling. При завершении потока
-   * блокировка освобождается.
+   * <p>При потере блокировки текущий polling-цикл завершается, блокировка освобождается, после чего
+   * поток возвращается к попыткам её получения. Сам polling-поток при этом продолжает работать.
+   *
+   * <p>При завершении потока блокировка освобождается в finally.
    */
   private void poll() {
     Channel channel = source.channel();
     Duration backoff = properties.initialBackoff();
-    boolean lockAcquired = false;
 
-    // Поток уже запущен, даже если блокировка пока принадлежит другой реплике.
+    // Поток запущен, даже если блокировка пока принадлежит другой реплике.
     pollingHealth.markPollingStarted(channel);
 
     try {
-      // Ожидаем получения распределённой блокировки.
       while (running.get() && !Thread.currentThread().isInterrupted()) {
+        boolean lockAcquired = false;
+        boolean retryAfterFailure = false;
+
         try {
+          // Каждая итерация внешнего цикла заново пытается получить блокировку.
           lockAcquired = channelLock.tryAcquire(channel);
 
-          if (lockAcquired) {
-            pollingHealth.markLockAcquired(channel);
+          if (!lockAcquired) {
+            // Блокировка занята другой репликой — остаёмся в STANDBY.
+            pollingHealth.markWaitingForLock(channel);
 
-            log.info("Polling lock acquired for channel {}", channel);
+            if (waitBeforeRetry(backoff)) {
+              break;
+            }
+
+            backoff = nextBackoff(backoff);
+            continue;
+          }
+
+          pollingHealth.markLockAcquired(channel);
+
+          log.info("Polling lock acquired for channel {}", channel);
+
+          // После получения блокировки начинаем с начального backoff.
+          backoff = properties.initialBackoff();
+
+          // Работаем с каналом, пока владеем блокировкой.
+          pollWhileLockAcquired(channel);
+
+        } catch (ChannelLockLostException exception) {
+          // Потеря блокировки не должна завершать весь polling-поток.
+          pollingHealth.markPollFailure(channel, exception);
+
+          log.warn(
+              "Advisory lock was lost for channel {}. "
+                  + "The current polling cycle will be stopped and lock acquisition retried",
+              channel,
+              exception);
+
+          retryAfterFailure = true;
+
+        } catch (Exception exception) {
+          // Сюда попадают в том числе ошибки получения блокировки.
+          if (!running.get()) {
             break;
           }
 
-          // Блокировка занята: другой экземпляр приложения опрашивает канал.
-          pollingHealth.markWaitingForLock(channel);
-
-          if (waitBeforeRetry(backoff)) {
-            return;
-          }
-
-          backoff = nextBackoff(backoff);
-
-        } catch (Exception exception) {
-          if (!running.get()) {
-            return;
-          }
-
-          // Ошибка получения блокировки не является обычным ожиданием STANDBY.
           pollingHealth.markPollFailure(channel, exception);
 
           log.error(
-              "Failed to acquire polling lock for channel {}. Retrying in {}",
+              "Polling failed for channel {}. Will retry lock acquisition after backoff",
               channel,
-              backoff,
               exception);
 
+          retryAfterFailure = true;
+
+        } finally {
+          // Освобождаем блокировку перед новой попыткой её получения.
+          if (lockAcquired) {
+            try {
+              channelLock.release(channel);
+              pollingHealth.markLockReleased(channel);
+
+              log.info("Polling lock released for channel {}", channel);
+
+            } catch (Exception exception) {
+              pollingHealth.markPollFailure(channel, exception);
+
+              log.error("Failed to release polling lock for channel {}", channel, exception);
+
+              retryAfterFailure = true;
+            }
+          }
+        }
+
+        // После потери блокировки или инфраструктурной ошибки делаем backoff,
+        // затем возвращаемся к внешнему циклу и повторяем tryAcquire().
+        if (retryAfterFailure && running.get()) {
           if (waitBeforeRetry(backoff)) {
-            return;
+            break;
           }
 
           backoff = nextBackoff(backoff);
         }
       }
 
-      // Не начинаем polling, если блокировка не получена или поток остановлен.
-      if (!lockAcquired || !running.get() || Thread.currentThread().isInterrupted()) {
-        return;
-      }
-
-      log.info("Starting polling cycle for channel {}", channel);
-
-      pollWhileLockAcquired(channel);
-
     } finally {
-      // Блокировка освобождается при любом способе завершения polling-цикла.
-      if (lockAcquired) {
-        try {
-          channelLock.release(channel);
-          pollingHealth.markLockReleased(channel);
-
-          log.info("Polling lock released for channel {}", channel);
-
-        } catch (Exception exception) {
-          // Не отмечаем блокировку освобождённой, если освобождение завершилось ошибкой.
-          pollingHealth.markPollFailure(channel, exception);
-
-          log.error("Failed to release polling lock for channel {}", channel, exception);
-        }
-      }
-
       log.info("Polling stopped for channel {}", channel);
     }
   }
@@ -327,9 +347,12 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
    *   <li>Читает последний сохранённый курсор.
    *   <li>Запрашивает следующую пачку обновлений.
    *   <li>Повторно проверяет владение блокировкой.
-   *   <li>Обрабатывает все события из пачки.
+   *   <li>Обрабатывает события из пачки.
    *   <li>Проверяет блокировку и сохраняет новый курсор, если все события обработаны.
    * </ol>
+   *
+   * <p>При потере блокировки выбрасывает ChannelLockLostException. Исключение обрабатывается
+   * внешним циклом poll(), который освобождает блокировку и повторяет её получение.
    *
    * <p>При ошибке обработки или сохранения курсор не изменяется. Цикл повторяет запрос с прежним
    * курсором после backoff.
@@ -364,9 +387,10 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
         // Если лок потерян во время fetch, полученную пачку не обрабатываем.
         assertLockHeld(channel);
 
-        // Обрабатываем все события пачки.
-        // Сигнал graceful shutdown не прерывает обработку уже полученной пачки.
-        boolean allResolved = processBatch(batch.events());
+        // Обрабатываем события пачки.
+        // При потере лока обработка немедленно прерывается исключением.
+        // Обычная ошибка отдельного события не мешает обработке остальных.
+        boolean allResolved = processBatch(batch.events(), channel);
 
         if (!allResolved) {
           log.warn(
@@ -400,17 +424,13 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
         }
 
       } catch (ChannelLockLostException exception) {
-        // При потере advisory lock продолжать polling нельзя.
-        pollingHealth.markPollFailure(channel, exception);
-
-        log.warn("Advisory lock was lost for channel {}. Stopping polling", channel, exception);
-
-        break;
+        // Передаём потерю лока внешнему циклу.
+        // Он освободит блокировку и повторит tryAcquire().
+        throw exception;
 
       } catch (Exception exception) {
         // Ошибка fetch, обработки инфраструктуры или сохранения курсора.
-        // В частности, после ошибки cursorStore.save() следующий запрос
-        // должен использовать прежний курсор.
+        // После ошибки cursorStore.save() следующий запрос использует прежний курсор.
         if (!running.get()) {
           break;
         }
@@ -432,7 +452,7 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
    * Проверяет, что текущий экземпляр всё ещё владеет advisory lock.
    *
    * <p>Ошибка проверки трактуется как потеря возможности подтвердить владение блокировкой. В такой
-   * ситуации polling необходимо остановить.
+   * ситуации текущая пачка прерывается, а внешний цикл повторяет получение блокировки.
    *
    * @param channel канал, для которого проверяется блокировка
    */
@@ -452,22 +472,30 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   /**
    * Обрабатывает все события одной полученной пачки.
    *
+   * <p>Перед обработкой каждого события проверяется владение блокировкой. Если блокировка потеряна,
+   * текущая пачка немедленно прерывается.
+   *
    * <p>Ошибка обработки одного события не мешает попытке обработать остальные события пачки.
    *
-   * <p>Если хотя бы одно событие возвращает RETRY_WAIT, обработчик выбрасывает исключение или
-   * возвращает null, вся пачка считается неразрешённой и курсор не продвигается.
+   * <p>Если хотя бы одно событие возвращает RETRY_WAIT, обработчик выбрасывает обычное исключение
+   * или возвращает null, вся пачка считается неразрешённой и курсор не продвигается.
    *
    * @param events события полученной пачки
+   * @param channel канал, для которого обрабатывается пачка
    * @return true, если все события успешно обработаны и курсор можно продвинуть
    */
-  private boolean processBatch(@NonNull List<IncomingEvent> events) {
+  private boolean processBatch(@NonNull List<IncomingEvent> events, Channel channel) {
+
     boolean allResolved = true;
 
     for (IncomingEvent event : events) {
+      // Не продолжаем обработку пачки, если потеряли распределённую блокировку.
+      assertLockHeld(channel);
+
       if (event == null) {
         allResolved = false;
 
-        log.error("Update source returned a null event for channel {}", source.channel());
+        log.error("Update source returned a null event for channel {}", channel);
         continue;
       }
 
@@ -490,6 +518,10 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
               event.channel(),
               event.updateId());
         }
+
+      } catch (ChannelLockLostException exception) {
+        // Потеря блокировки — особый случай: не продолжаем обработку остальных событий.
+        throw exception;
 
       } catch (Exception exception) {
         allResolved = false;
@@ -573,17 +605,5 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
         1.0 + (ThreadLocalRandom.current().nextDouble() * 2 - 1) * properties.backoffJitter();
 
     return Duration.ofMillis(Math.max(1, Math.round(duration.toMillis() * factor)));
-  }
-
-  /** Сигнализирует о потере распределённой блокировки или невозможности подтвердить её владение. */
-  private static class ChannelLockLostException extends RuntimeException {
-
-    private ChannelLockLostException(String message) {
-      super(message);
-    }
-
-    private ChannelLockLostException(String message, Throwable cause) {
-      super(message, cause);
-    }
   }
 }

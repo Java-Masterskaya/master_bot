@@ -25,7 +25,8 @@ import ru.yandex.masterbot.domain.channel.Channel;
  * поскольку этот индикатор проверяет только polling.
  *
  * <p>Экземпляр, ожидающий получения распределённой блокировки, считается находящимся в состоянии
- * STANDBY и не влияет отрицательно на общий health-статус.
+ * STANDBY. При отсутствии предыдущих ошибок это состояние не влияет отрицательно на общий
+ * health-статус.
  */
 @Component("channels")
 public class ChannelHealthIndicator implements HealthIndicator {
@@ -52,6 +53,8 @@ public class ChannelHealthIndicator implements HealthIndicator {
    * <p>Если нет включённых polling-каналов, общий статус UNKNOWN.
    *
    * <p>Отключённые каналы и каналы в режиме WEBHOOK не участвуют в расчёте общего статуса.
+   *
+   * <p>Отсутствие конфигурации канала учитывается как UNKNOWN.
    */
   @Override
   public Health health() {
@@ -68,9 +71,9 @@ public class ChannelHealthIndicator implements HealthIndicator {
       // Получаем настройки интеграции из конфигурации приложения.
       AppProperties.Channel channelProperties = getChannelProperties(channel);
 
-      // Если конфигурация отсутствует, это ошибка конфигурации.
-      // Не пытаемся интерпретировать такое состояние как исправный канал.
+      // Отсутствие конфигурации означает UNKNOWN и учитывается в общем статусе.
       if (channelProperties == null) {
+        hasUnknownChannel = true;
         builder.withDetail(channel.name(), "UNKNOWN");
         continue;
       }
@@ -106,7 +109,7 @@ public class ChannelHealthIndicator implements HealthIndicator {
       ChannelPollingHealth.ChannelSnapshot snapshot = snapshots.get(channel);
 
       // Отсутствие состояния включённого polling-канала означает UNKNOWN.
-      // Это состояние должно учитываться при расчёте общего статуса.
+      // Это состояние учитывается при расчёте общего статуса.
       if (snapshot == null) {
         hasUnknownChannel = true;
 
@@ -218,9 +221,9 @@ public class ChannelHealthIndicator implements HealthIndicator {
       // Для отключённого канала и webhook-режима polling неприменим.
       case DISABLED, WEBHOOK -> Status.UNKNOWN;
 
-      // Ожидание advisory lock — штатное состояние.
-      // Другая реплика отвечает за получение обновлений.
-      case STANDBY -> Status.UP;
+      // Ожидание advisory lock — штатное состояние, если нет предыдущих ошибок.
+      // После инфраструктурной ошибки статус остаётся DOWN до успешного polling.
+      case STANDBY -> snapshot.lastError() == null ? Status.UP : Status.DOWN;
 
       // Активный polling проверяется по фактическому состоянию потока,
       // блокировки и результатам предыдущих циклов.

@@ -1,5 +1,6 @@
 package ru.yandex.masterbot.application.cannel;
 
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
@@ -16,6 +17,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -156,7 +158,7 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  void shouldStopPollingWhenPostgresSessionIsTerminated() throws Exception {
+  void shouldReacquireLockAndContinuePollingWhenPostgresSessionIsTerminated() throws Exception {
 
     PostgresChannelLockAdapter channelLock = new PostgresChannelLockAdapter(dataSource);
 
@@ -166,11 +168,11 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
 
     when(cursorStore.get(CHANNEL)).thenReturn(CURSOR);
 
-    // Сигнализирует, что polling дошёл до fetch().
-    CountDownLatch fetchStarted = new CountDownLatch(1);
+    CountDownLatch firstFetchStarted = new CountDownLatch(1);
+    CountDownLatch allowFirstFetchToFinish = new CountDownLatch(1);
+    CountDownLatch secondFetchStarted = new CountDownLatch(1);
 
-    // Разрешает fetch() завершиться после принудительного завершения PostgreSQL-сессии.
-    CountDownLatch allowFetchToFinish = new CountDownLatch(1);
+    AtomicInteger fetchCount = new AtomicInteger();
 
     UpdateSource source =
         new UpdateSource() {
@@ -182,18 +184,32 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
 
           @Override
           public Batch fetch(String cursor) {
-            fetchStarted.countDown();
+            int currentFetch = fetchCount.incrementAndGet();
 
-            try {
-              if (!allowFetchToFinish.await(5, TimeUnit.SECONDS)) {
-                throw new IllegalStateException("Timed out waiting for fetch release");
+            if (currentFetch == 1) {
+              firstFetchStarted.countDown();
+
+              try {
+                // Имитируем длительный запрос к внешнему источнику.
+                // Он остаётся незавершённым, пока тест принудительно
+                // завершает PostgreSQL-сессию с advisory lock.
+                if (!allowFirstFetchToFinish.await(5, TimeUnit.SECONDS)) {
+                  throw new IllegalStateException("Timed out waiting for first fetch release");
+                }
+              } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new IllegalStateException("Fetch was interrupted", exception);
               }
-            } catch (InterruptedException exception) {
-              Thread.currentThread().interrupt();
-              throw new IllegalStateException("Fetch was interrupted", exception);
+
+              return new Batch(List.of(), CURSOR);
             }
 
-            return new Batch(List.of(), CURSOR);
+            // Второй вызов возможен только после того, как lifecycle
+            // обнаружил потерю старого lock и повторно захватил блокировку.
+            secondFetchStarted.countDown();
+
+            // Не даём тесту перейти к обработке пачки и сохранению курсора.
+            throw new IllegalStateException("Simulated fetch failure after lock reacquisition");
           }
         };
 
@@ -210,18 +226,20 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
             source, cursorStore, processor, properties, channelLock, health);
 
     try {
-      // Запускаем polling. Адаптер должен получить advisory lock
-      // на отдельном PostgreSQL-соединении.
+      // Запускаем polling и ждём, пока первый запрос действительно начнётся.
       lifecycle.start();
 
       assertTrue(
-          fetchStarted.await(5, TimeUnit.SECONDS), "Polling должен начать выполнение fetch()");
+          firstFetchStarted.await(5, TimeUnit.SECONDS), "Polling должен начать первый fetch");
+
+      assertEquals(1, fetchCount.get(), "До завершения PostgreSQL-сессии должен идти первый fetch");
 
       assertTrue(
           channelLock.isHeld(CHANNEL),
-          "Адаптер должен удерживать advisory lock до завершения PostgreSQL-сессии");
+          "Адаптер должен удерживать advisory lock перед завершением backend");
 
-      // Находим PID PostgreSQL backend, который удерживает advisory lock.
+      // Получаем PID PostgreSQL-сессии, которая удерживает advisory lock
+      // для канала TELEGRAM.
       int backendPid;
 
       try (Connection connection = dataSource.getConnection();
@@ -244,7 +262,8 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
         backendPid = resultSet.getInt("pid");
       }
 
-      // Завершаем backend через другое PostgreSQL-соединение.
+      // Принудительно завершаем backend.
+      // PostgreSQL автоматически освобождает advisory lock этой сессии.
       try (Connection connection = dataSource.getConnection();
           PreparedStatement statement =
               connection.prepareStatement("SELECT pg_terminate_backend(?)")) {
@@ -253,39 +272,59 @@ class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
 
         try (ResultSet resultSet = statement.executeQuery()) {
           assertTrue(resultSet.next(), "Должен вернуться результат pg_terminate_backend()");
-          assertTrue(
-              resultSet.getBoolean(1),
-              "PostgreSQL должен успешно завершить сессию, удерживающую advisory lock");
+
+          assertTrue(resultSet.getBoolean(1), "PostgreSQL должен успешно завершить сессию");
         }
       }
 
-      // Позволяем fetch() завершиться. После него lifecycle должен проверить,
-      // что advisory lock всё ещё принадлежит этому экземпляру.
-      allowFetchToFinish.countDown();
+      // Только после завершения backend разрешаем первому fetch вернуться.
+      // Lifecycle должен проверить lock, обнаружить его потерю,
+      // освободить устаревшее соединение и перейти к повторному захвату.
+      allowFirstFetchToFinish.countDown();
 
-      // Остановка дожидается завершения polling-потока.
-      lifecycle.stop();
+      // Ждём второй fetch. Это подтверждает, что polling не завершился
+      // после потери PostgreSQL-сессии, а продолжил работу.
+      assertTrue(
+          secondFetchStarted.await(5, TimeUnit.SECONDS),
+          "После потери PostgreSQL-сессии polling должен повторно получить lock "
+              + "и продолжить опрос источника");
 
-      assertFalse(
-          lifecycle.isRunning(), "Polling должен остановиться после потери PostgreSQL-сессии");
+      assertTrue(
+          fetchCount.get() >= 2,
+          "Источник должен быть опрошен повторно после восстановления блокировки");
 
-      assertFalse(
+      assertTrue(
+          lifecycle.isRunning(),
+          "Polling должен продолжать работу после повторного получения lock");
+
+      assertTrue(
           channelLock.isHeld(CHANNEL),
-          "Адаптер не должен считать себя владельцем потерянного advisory lock");
+          "Адаптер должен удерживать повторно полученный advisory lock");
 
-      // После потери блокировки пачка не должна обрабатываться,
-      // а курсор не должен продвигаться.
+      // Второй fetch намеренно выбрасывает исключение.
+      // Поэтому ни одна пачка не должна попасть на обработку,
+      // а курсор не должен быть сохранён.
       verify(processor, never()).process(any());
 
       verify(cursorStore, never()).save(any(Channel.class), anyString());
 
     } finally {
-      // Не оставляем polling-поток заблокированным, если проверка упала.
-      allowFetchToFinish.countDown();
+      // На случай падения assertion обязательно разблокируем первый fetch,
+      // чтобы polling-поток мог завершиться.
+      allowFirstFetchToFinish.countDown();
 
+      // Штатно останавливаем lifecycle и дожидаемся завершения потока.
       lifecycle.stop();
+
+      // Дополнительная очистка advisory lock на случай,
+      // если lifecycle не смог освободить его самостоятельно.
       channelLock.release(CHANNEL);
     }
+
+    assertFalse(lifecycle.isRunning(), "Polling должен завершиться после явного вызова stop()");
+
+    assertFalse(
+        channelLock.isHeld(CHANNEL), "Адаптер не должен удерживать advisory lock после остановки");
   }
 
   /**
