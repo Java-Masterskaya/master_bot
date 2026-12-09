@@ -5,6 +5,7 @@ import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.ThreadLocalRandom;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.locks.LockSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.context.SmartLifecycle;
@@ -14,17 +15,6 @@ import ru.yandex.masterbot.domain.channel.IncomingEvent;
 import ru.yandex.masterbot.port.ChannelLock;
 import ru.yandex.masterbot.port.UpdateSource;
 
-/**
- * Управляет опросом одного канала мессенджера.
- *
- * <p>Поднимает виртуальный поток, который получает пачки событий, передаёт их в
- * IncomingEventProcessor и продвигает курсор только после разрешения всей пачки.
- *
- * <p>Временные ошибки приводят к повторному опросу с экспоненциальным backoff и jitter.
- *
- * <p>Распределённая блокировка канала удерживается на протяжении всего времени работы
- * polling-потока и освобождается только при его завершении.
- */
 @Slf4j
 public class ChannelPollingLifecycle implements SmartLifecycle {
 
@@ -35,17 +25,33 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   private final ChannelLock channelLock;
   private final ChannelPollingHealth pollingHealth;
 
-  /** Флаг жизненного цикла: true от успешного start() до выхода потока из poll(). */
+  /**
+   * Показывает, должен ли polling-поток продолжать работу.
+   *
+   * <p>Флаг устанавливается при запуске и сбрасывается при остановке. Фактическое состояние потока
+   * дополнительно проверяется через {@link Thread#isAlive()}.
+   */
   private final AtomicBoolean running = new AtomicBoolean(false);
 
   /**
-   * Ссылка на polling-поток. volatile: читается из isRunning()/stop() в других потоках.
+   * Ссылка на polling-поток.
    *
-   * <p>После stop() не обнуляется даже при таймауте — застрявший поток должен быть виден следующему
-   * вызову start().
+   * <p>После вызова stop() ссылка не обнуляется, пока поток действительно не завершился. Это
+   * позволяет не допустить повторного запуска второго потока, если предыдущий ещё выполняет
+   * операцию или освобождает блокировку.
    */
   private volatile Thread thread;
 
+  /**
+   * Создаёт lifecycle-компонент для опроса указанного канала.
+   *
+   * @param source источник обновлений канала
+   * @param cursorStore хранилище последнего успешно обработанного курсора
+   * @param processor обработчик входящих событий
+   * @param properties настройки интервалов polling и backoff
+   * @param channelLock распределённая блокировка
+   * @param pollingHealth компонент мониторинга состояния polling
+   */
   public ChannelPollingLifecycle(
       UpdateSource source,
       ChannelCursorStore cursorStore,
@@ -62,9 +68,14 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
     this.pollingHealth = Objects.requireNonNull(pollingHealth);
   }
 
+  /**
+   * Запускает polling-поток.
+   *
+   * <p>Перед запуском проверяется, что предыдущий поток действительно завершился. Для выполнения
+   * polling используется virtual thread.
+   */
   @Override
   public synchronized void start() {
-    // Не допускаем запуск второго потока, пока предыдущий ещё работает.
     Thread previous = thread;
 
     if (previous != null && previous.isAlive()) {
@@ -75,7 +86,6 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
       return;
     }
 
-    // Создаём поток, но сначала сохраняем ссылку на него.
     thread =
         Thread.ofVirtual()
             .name("polling-" + source.channel().name().toLowerCase())
@@ -83,7 +93,7 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
               try {
                 poll();
               } finally {
-                // Сбрасываем флаг при любом выходе из polling.
+                // Сбрасываем состояние только после фактического завершения polling.
                 running.set(false);
                 pollingHealth.markPollingStopped(source.channel());
               }
@@ -100,171 +110,336 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   }
 
   /**
-   * Основной цикл опроса канала.
+   * Останавливает polling-поток и ожидает его завершения не дольше stopTimeout.
    *
-   * <p>Сначала пытается получить распределённую блокировку. После её получения удерживает
-   * блокировку до остановки polling-потока.
+   * <p>Остановка является graceful: текущая операция и уже полученная пачка не прерываются. Поток
+   * завершит обработку пачки и сохранит курсор, после чего не начнёт следующую итерацию.
    *
-   * <p>Если другой экземпляр приложения уже опрашивает канал, текущий поток ожидает освобождения
-   * блокировки и повторяет попытку.
+   * <p>Для пробуждения потока во время ожидания используется LockSupport.unpark().
+   */
+  @Override
+  public synchronized void stop() {
+    running.set(false);
+
+    Thread current = thread;
+
+    if (current == null || !current.isAlive()) {
+      return;
+    }
+
+    // Пробуждаем поток, если он ожидает idle delay или backoff.
+    // Текущий fetch или обработка события при этом не прерываются.
+    LockSupport.unpark(current);
+
+    if (current == Thread.currentThread()) {
+      return;
+    }
+
+    try {
+      long timeoutMillis = Math.max(1, properties.stopTimeout().toMillis());
+
+      current.join(timeoutMillis);
+
+      if (current.isAlive()) {
+        log.warn(
+            "Polling thread for {} did not stop within {}",
+            source.channel(),
+            properties.stopTimeout());
+      }
+    } catch (InterruptedException exception) {
+      Thread.currentThread().interrupt();
+
+      log.warn("Interrupted while stopping polling thread for {}", source.channel());
+    }
+  }
+
+  /**
+   * Асинхронно останавливает polling-поток и вызывает callback после его завершения.
+   *
+   * <p>Spring использует этот метод при остановке контекста приложения. Callback вызывается после
+   * завершения polling-потока, включая попытку освобождения распределённой блокировки.
+   *
+   * @param callback действие, которое необходимо выполнить после остановки
+   */
+  @Override
+  public void stop(@NonNull Runnable callback) {
+    Thread current;
+
+    synchronized (this) {
+      running.set(false);
+      current = thread;
+
+      if (current != null && current.isAlive()) {
+        // Пробуждаем ожидание, не прерывая текущую операцию.
+        LockSupport.unpark(current);
+      }
+    }
+
+    if (current == null || !current.isAlive()) {
+      callback.run();
+      return;
+    }
+
+    // Ожидаем фактического завершения polling-потока.
+    Thread.ofVirtual()
+        .name("polling-stop-" + source.channel().name().toLowerCase())
+        .start(() -> {
+          boolean interrupted = false;
+
+          while (current.isAlive()) {
+            try {
+              current.join();
+            } catch (InterruptedException exception) {
+              // Продолжаем ожидание завершения.
+              interrupted = true;
+            }
+          }
+
+          if (interrupted) {
+            Thread.currentThread().interrupt();
+          }
+
+          callback.run();
+        });
+  }
+
+  /**
+   * Возвращает фактическое состояние polling-компонента.
+   *
+   * @return true, если polling-поток работает и не запрошена его остановка
+   */
+  @Override
+  public boolean isRunning() {
+    Thread current = thread;
+
+    return running.get() && current != null && current.isAlive();
+  }
+
+  /**
+   * Возвращает фазу жизненного цикла Spring.
+   *
+   * <p>Высокое значение фазы позволяет запускать polling-компонент после большинства остальных
+   * компонентов приложения и останавливать его раньше них.
+   */
+  @Override
+  public int getPhase() {
+    return Integer.MAX_VALUE - 100;
+  }
+
+  /**
+   * Основной цикл работы polling-потока.
+   *
+   * <p>Поток постоянно пытается получить распределённую блокировку. После её получения выполняет
+   * polling, пока блокировка доступна.
+   *
+   * <p>При потере блокировки текущий polling-цикл завершается, блокировка освобождается, после чего
+   * поток возвращается к попыткам её получения. Сам polling-поток при этом продолжает работать.
+   *
+   * <p>При завершении потока блокировка освобождается в finally.
    */
   private void poll() {
     Channel channel = source.channel();
     Duration backoff = properties.initialBackoff();
-    boolean lockAcquired = false;
+
+    // Поток запущен, даже если блокировка пока принадлежит другой реплике.
+    pollingHealth.markPollingStarted(channel);
 
     try {
-      // Получаем блокировку до начала опроса.
       while (running.get() && !Thread.currentThread().isInterrupted()) {
+        boolean lockAcquired = false;
+        boolean retryAfterFailure = false;
+
         try {
+          // Каждая итерация внешнего цикла заново пытается получить блокировку.
           lockAcquired = channelLock.tryAcquire(channel);
 
-          if (lockAcquired) {
-            pollingHealth.markLockAcquired(channel);
-            pollingHealth.markPollingStarted(channel);
+          if (!lockAcquired) {
+            // Блокировка занята другой репликой — остаёмся в STANDBY.
+            pollingHealth.markWaitingForLock(channel);
 
-            log.info("Polling lock acquired for channel {}", channel);
-            break;
+            if (waitBeforeRetry(backoff)) {
+              break;
+            }
+
+            backoff = nextBackoff(backoff);
+            continue;
           }
 
-          // Другой экземпляр приложения уже опрашивает этот канал.
-          sleep(jittered(backoff));
-          backoff = nextBackoff(backoff);
+          pollingHealth.markLockAcquired(channel);
 
-        } catch (InterruptedException exception) {
-          Thread.currentThread().interrupt();
-          return;
+          log.info("Polling lock acquired for channel {}", channel);
+
+          // После получения блокировки начинаем с начального backoff.
+          backoff = properties.initialBackoff();
+
+          // Работаем с каналом, пока владеем блокировкой.
+          pollWhileLockAcquired(channel);
+
+        } catch (ChannelLockLostException exception) {
+          // Потеря блокировки не должна завершать весь polling-поток.
+          pollingHealth.markPollFailure(channel, exception);
+
+          log.warn(
+              "Advisory lock was lost for channel {}. "
+                  + "The current polling cycle will be stopped and lock acquisition retried",
+              channel,
+              exception);
+
+          retryAfterFailure = true;
 
         } catch (Exception exception) {
+          // Сюда попадают в том числе ошибки получения блокировки.
           if (!running.get()) {
-            return;
+            break;
           }
 
           pollingHealth.markPollFailure(channel, exception);
 
           log.error(
-              "Failed to acquire polling lock for channel {}. Retrying in {}",
+              "Polling failed for channel {}. Will retry lock acquisition after backoff",
               channel,
-              backoff,
               exception);
 
-          sleepBeforeRetry(backoff);
+          retryAfterFailure = true;
+
+        } finally {
+          // Освобождаем блокировку перед новой попыткой её получения.
+          if (lockAcquired) {
+            try {
+              channelLock.release(channel);
+              pollingHealth.markLockReleased(channel);
+
+              log.info("Polling lock released for channel {}", channel);
+
+            } catch (Exception exception) {
+              pollingHealth.markPollFailure(channel, exception);
+
+              log.error("Failed to release polling lock for channel {}", channel, exception);
+
+              retryAfterFailure = true;
+            }
+          }
+        }
+
+        // После потери блокировки или инфраструктурной ошибки делаем backoff,
+        // затем возвращаемся к внешнему циклу и повторяем tryAcquire().
+        if (retryAfterFailure && running.get()) {
+          if (waitBeforeRetry(backoff)) {
+            break;
+          }
 
           backoff = nextBackoff(backoff);
         }
       }
 
-      // Блокировку получить не удалось или поток был остановлен.
-      if (!lockAcquired || !running.get() || Thread.currentThread().isInterrupted()) {
-        return;
-      }
-
-      // Блокировка уже получена. Теперь выполняем основной цикл polling,
-      // не освобождая её между отдельными пачками.
-      pollWhileLockAcquired(channel);
-
     } finally {
-      if (lockAcquired) {
-        try {
-          channelLock.release(channel);
-
-          pollingHealth.markLockReleased(channel);
-
-          log.info("Polling lock released for channel {}", channel);
-
-        } catch (Exception exception) {
-          // Если освобождение завершилось ошибкой, состояние блокировки неизвестно.
-          // Не отмечаем её освобождённой в health.
-          pollingHealth.markPollFailure(channel, exception);
-
-          log.error("Failed to release polling lock for channel {}", channel, exception);
-        }
-      }
-
       log.info("Polling stopped for channel {}", channel);
     }
   }
 
   /**
-   * Выполняет опрос, пока polling-поток владеет распределённой блокировкой.
+   * Выполняет опрос канала, пока polling-поток владеет распределённой блокировкой.
    *
-   * <p>Ошибки получения пачки или сохранения курсора не приводят к завершению потока. После backoff
-   * цикл повторяется с последнего сохранённого курсора.
+   * <p>На каждой итерации:
+   *
+   * <ol>
+   *   <li>Проверяет владение блокировкой.
+   *   <li>Читает последний сохранённый курсор.
+   *   <li>Запрашивает следующую пачку обновлений.
+   *   <li>Повторно проверяет владение блокировкой.
+   *   <li>Обрабатывает события из пачки.
+   *   <li>Проверяет блокировку и сохраняет новый курсор, если все события обработаны.
+   * </ol>
+   *
+   * <p>При потере блокировки выбрасывает ChannelLockLostException. Исключение обрабатывается
+   * внешним циклом poll(), который освобождает блокировку и повторяет её получение.
+   *
+   * <p>При ошибке обработки или сохранения курсор не изменяется. Цикл повторяет запрос с прежним
+   * курсором после backoff.
+   *
+   * <p>При graceful shutdown текущая пачка завершается полностью.
    */
   private void pollWhileLockAcquired(Channel channel) {
     Duration backoff = properties.initialBackoff();
 
     while (running.get() && !Thread.currentThread().isInterrupted()) {
       try {
-        // Cursor читаем после получения блокировки.
+        // Перед каждым запросом проверяем владение advisory lock.
+        assertLockHeld(channel);
+
+        // Читаем последний подтверждённый курсор.
         String cursor = Objects.requireNonNullElse(cursorStore.get(channel), "");
 
+        // Получаем следующую пачку обновлений.
         UpdateSource.Batch batch = source.fetch(cursor);
 
         // Проверяем корректность ответа источника.
         if (batch == null || batch.events() == null) {
-          throw new IllegalStateException("Источник вернул некорректную пачку: " + channel);
+          throw new IllegalStateException(
+              "Update source returned an invalid batch for channel " + channel);
         }
 
         if (batch.nextCursor() == null) {
-          throw new IllegalStateException("Источник вернул null nextCursor: " + channel);
+          throw new IllegalStateException(
+              "Update source returned null next cursor for channel " + channel);
         }
 
-        // Обрабатываем все события пачки.
-        boolean allResolved = processBatch(batch.events());
+        // Если лок потерян во время fetch, полученную пачку не обрабатываем.
+        assertLockHeld(channel);
+
+        // Обрабатываем события пачки.
+        // При потере лока обработка немедленно прерывается исключением.
+        // Обычная ошибка отдельного события не мешает обработке остальных.
+        boolean allResolved = processBatch(batch.events(), channel);
 
         if (!allResolved) {
-          // Есть события в RETRY_WAIT или произошла ошибка обработки.
-          // Курсор не двигаем: вся пачка будет получена повторно.
-          // Уже обработанные события отсеются через Inbox.
-          log.warn("Batch has events awaiting retry: channel={}, cursor stays", channel);
+          log.warn(
+              "Not all events were resolved for channel {}. Cursor remains unchanged", channel);
 
-          sleep(jittered(backoff));
+          if (waitBeforeRetry(backoff)) {
+            break;
+          }
+
           backoff = nextBackoff(backoff);
           continue;
         }
 
-        // Курсор сохраняется только после разрешения всей пачки.
+        // Перед сохранением курсора ещё раз проверяем владение локом.
+        assertLockHeld(channel);
+
+        // Курсор сохраняется только после успешной обработки всей пачки.
         if (!Objects.equals(cursor, batch.nextCursor())) {
           cursorStore.save(channel, batch.nextCursor());
 
-          log.debug(
-              "Cursor advanced: channel={}, oldCursor={}, newCursor={}",
-              channel,
-              cursor,
-              batch.nextCursor());
+          log.debug("Saved cursor for channel {}: {}", channel, batch.nextCursor());
         }
 
-        // Успешный цикл сбрасывает backoff.
+        // Успешный цикл polling — сбрасываем backoff и обновляем health.
         backoff = properties.initialBackoff();
-
         pollingHealth.markPollSuccess(channel);
 
-        // Если обновлений нет, не опрашиваем источник слишком часто.
-        if (batch.events().isEmpty()) {
-          sleep(properties.idleDelay());
+        // Если пачка пустая, ждём перед следующим запросом.
+        if (batch.events().isEmpty() && isInterruptedWhileSleeping(properties.idleDelay())) {
+          break;
         }
 
-      } catch (InterruptedException exception) {
-        // Штатная реакция на interrupt из stop().
-        Thread.currentThread().interrupt();
-        break;
+      } catch (ChannelLockLostException exception) {
+        // Передаём потерю лока внешнему циклу.
+        // Он освободит блокировку и повторит tryAcquire().
+        throw exception;
 
       } catch (Exception exception) {
+        // Ошибка fetch, обработки инфраструктуры или сохранения курсора.
+        // После ошибки cursorStore.save() следующий запрос использует прежний курсор.
         if (!running.get()) {
           break;
         }
 
-        // Ошибка polling или сохранения курсора.
-        // Курсор остаётся на прежней позиции, поэтому пачка будет получена повторно.
         pollingHealth.markPollFailure(channel, exception);
 
-        log.error("Polling failed for channel {}. Retrying in {}", channel, backoff, exception);
+        log.error("Polling failed for channel {}. Will retry after backoff", channel, exception);
 
-        try {
-          sleep(jittered(backoff));
-        } catch (InterruptedException interrupted) {
-          Thread.currentThread().interrupt();
+        if (waitBeforeRetry(backoff)) {
           break;
         }
 
@@ -274,20 +449,54 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   }
 
   /**
-   * Передаёт все события пачки в процессор.
+   * Проверяет, что текущий экземпляр всё ещё владеет advisory lock.
    *
-   * <p>Ошибка одного события не мешает остальным: исходы каждого события процессор фиксирует сам.
+   * <p>Ошибка проверки трактуется как потеря возможности подтвердить владение блокировкой. В такой
+   * ситуации текущая пачка прерывается, а внешний цикл повторяет получение блокировки.
    *
-   * @return true, если каждое событие пачки терминально и курсор можно двигать
+   * @param channel канал, для которого проверяется блокировка
    */
-  private boolean processBatch(@NonNull List<IncomingEvent> events) {
+  private void assertLockHeld(Channel channel) {
+    try {
+      if (!channelLock.isHeld(channel)) {
+        throw new ChannelLockLostException("Advisory lock is not held for channel " + channel);
+      }
+    } catch (ChannelLockLostException exception) {
+      throw exception;
+    } catch (Exception exception) {
+      throw new ChannelLockLostException(
+          "Cannot verify advisory lock for channel " + channel, exception);
+    }
+  }
+
+  /**
+   * Обрабатывает все события одной полученной пачки.
+   *
+   * <p>Перед обработкой каждого события проверяется владение блокировкой. Если блокировка потеряна,
+   * текущая пачка немедленно прерывается.
+   *
+   * <p>Ошибка обработки одного события не мешает попытке обработать остальные события пачки.
+   *
+   * <p>Если хотя бы одно событие возвращает RETRY_WAIT, обработчик выбрасывает обычное исключение
+   * или возвращает null, вся пачка считается неразрешённой и курсор не продвигается.
+   *
+   * @param events события полученной пачки
+   * @param channel канал, для которого обрабатывается пачка
+   * @return true, если все события успешно обработаны и курсор можно продвинуть
+   */
+  private boolean processBatch(@NonNull List<IncomingEvent> events, Channel channel) {
+
     boolean allResolved = true;
 
     for (IncomingEvent event : events) {
-      // Остановка посреди пачки: события после прерывания не обработаны.
-      // Пачка считается неразрешённой и вернётся после перезапуска.
-      if (Thread.currentThread().isInterrupted() || !running.get()) {
-        return false;
+      // Не продолжаем обработку пачки, если потеряли распределённую блокировку.
+      assertLockHeld(channel);
+
+      if (event == null) {
+        allResolved = false;
+
+        log.error("Update source returned a null event for channel {}", channel);
+        continue;
       }
 
       try {
@@ -295,17 +504,26 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
 
         if (outcome == null) {
           allResolved = false;
+
           log.error(
-              "Processor returned null outcome for event: channel={}, updateId={}",
+              "Processor returned null outcome: channel={}, updateId={}",
               event.channel(),
               event.updateId());
+
         } else if (outcome == IncomingEventProcessor.Outcome.RETRY_WAIT) {
           allResolved = false;
+
+          log.warn(
+              "Event processing will be retried: channel={}, updateId={}",
+              event.channel(),
+              event.updateId());
         }
 
+      } catch (ChannelLockLostException exception) {
+        // Потеря блокировки — особый случай: не продолжаем обработку остальных событий.
+        throw exception;
+
       } catch (Exception exception) {
-        // Ошибка одного события не должна прерывать обработку остальных.
-        // Вся пачка считается неразрешённой, поэтому cursor не сдвигается.
         allResolved = false;
 
         log.error(
@@ -320,19 +538,50 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
   }
 
   /**
-   * Ожидает перед повторной попыткой.
+   * Ожидает указанное время, пока polling не остановлен.
    *
-   * <p>Прерывание во время ожидания не поглощается.
+   * <p>Ожидание можно досрочно завершить через LockSupport.unpark(). Это позволяет разбудить поток
+   * при graceful shutdown, не прерывая выполняющийся fetch или обработку событий.
+   *
+   * @param duration продолжительность ожидания
+   * @return true, если запрошена остановка или поток прерван
    */
-  private void sleepBeforeRetry(Duration backoff) {
-    try {
-      sleep(jittered(backoff));
-    } catch (InterruptedException exception) {
-      Thread.currentThread().interrupt();
+  private boolean isInterruptedWhileSleeping(@NonNull Duration duration) {
+    long remainingNanos = Math.max(0, duration.toNanos());
+
+    while (remainingNanos > 0 && running.get() && !Thread.currentThread().isInterrupted()) {
+      long startedAt = System.nanoTime();
+
+      LockSupport.parkNanos(this, remainingNanos);
+
+      long elapsedNanos = System.nanoTime() - startedAt;
+      remainingNanos = Math.max(0, remainingNanos - elapsedNanos);
     }
+
+    return !running.get() || Thread.currentThread().isInterrupted();
   }
 
-  /** Экспоненциальный рост паузы с потолком maxBackoff. */
+  /**
+   * Ожидает перед следующей попыткой с учётом случайного jitter.
+   *
+   * <p>Jitter позволяет распределить повторные запросы нескольких экземпляров приложения по времени
+   * и уменьшить вероятность одновременных повторных обращений.
+   *
+   * @param backoff базовая продолжительность ожидания
+   * @return true, если запрошена остановка или поток прерван
+   */
+  private boolean waitBeforeRetry(@NonNull Duration backoff) {
+    return isInterruptedWhileSleeping(jittered(backoff));
+  }
+
+  /**
+   * Увеличивает интервал ожидания в два раза.
+   *
+   * <p>Итоговое значение не может превышать maxBackoff.
+   *
+   * @param current текущий интервал ожидания
+   * @return следующий интервал ожидания
+   */
   private Duration nextBackoff(@NonNull Duration current) {
     long currentMillis = current.toMillis();
     long maxMillis = properties.maxBackoff().toMillis();
@@ -342,106 +591,19 @@ public class ChannelPollingLifecycle implements SmartLifecycle {
     return Duration.ofMillis(next);
   }
 
-  /** Случайный разброс паузы, чтобы polling-процессы не ретраили синхронными волнами. */
+  /**
+   * Добавляет случайное отклонение к интервалу ожидания.
+   *
+   * <p>Размер отклонения определяется настройкой backoffJitter. Например, при значении 0.2
+   * продолжительность ожидания может отличаться от базовой на величину до 20 процентов.
+   *
+   * @param duration базовая продолжительность ожидания
+   * @return продолжительность ожидания с jitter
+   */
   private Duration jittered(@NonNull Duration duration) {
     double factor =
         1.0 + (ThreadLocalRandom.current().nextDouble() * 2 - 1) * properties.backoffJitter();
 
-    // Пауза не может стать нулевой даже при малых значениях.
     return Duration.ofMillis(Math.max(1, Math.round(duration.toMillis() * factor)));
-  }
-
-  private void sleep(@NonNull Duration duration) throws InterruptedException {
-    Thread.sleep(duration.toMillis());
-  }
-
-  @Override
-  public synchronized void stop() {
-    // Останавливаем основной цикл.
-    running.set(false);
-
-    Thread current = thread;
-
-    if (current == null || !current.isAlive()) {
-      return;
-    }
-
-    // Прерываем ожидание, polling и поддерживаемые interrupt HTTP-вызовы.
-    current.interrupt();
-
-    try {
-      current.join(properties.stopTimeout().toMillis());
-
-      if (current.isAlive()) {
-        // Ссылку не обнуляем: start() не должен запустить второй поток,
-        // пока предыдущий ещё работает.
-        log.warn(
-            "Polling thread for {} did not stop within {}",
-            source.channel(),
-            properties.stopTimeout());
-      }
-
-    } catch (InterruptedException exception) {
-      Thread.currentThread().interrupt();
-
-      log.warn("Interrupted while stopping polling thread for {}", source.channel());
-    }
-  }
-
-  @Override
-  public void stop(@NonNull Runnable callback) {
-    Thread current;
-
-    synchronized (this) {
-      running.set(false);
-      current = thread;
-
-      if (current != null && current.isAlive()) {
-        current.interrupt();
-      }
-    }
-
-    if (current == null || !current.isAlive()) {
-      callback.run();
-      return;
-    }
-
-    // Ожидаем фактического завершения polling-потока.
-    // Callback не вызывается, пока основной поток ещё работает.
-    Thread.ofVirtual()
-        .name("polling-stop-" + source.channel().name().toLowerCase())
-        .start(() -> {
-          boolean interrupted = false;
-
-          while (current.isAlive()) {
-            try {
-              current.join();
-            } catch (InterruptedException exception) {
-              // Продолжаем ожидание завершения polling-потока.
-              // Восстановим interrupt после выхода из цикла.
-              interrupted = true;
-            }
-          }
-
-          if (interrupted) {
-            Thread.currentThread().interrupt();
-          }
-
-          callback.run();
-        });
-  }
-
-  @Override
-  public boolean isRunning() {
-    // Проверяем и флаг, и живость потока.
-    Thread current = thread;
-
-    return running.get() && current != null && current.isAlive();
-  }
-
-  @Override
-  public int getPhase() {
-    // Высокая фаза: polling останавливается раньше компонентов с более низкой фазой.
-    return Integer.MAX_VALUE - 100;
   }
 }

@@ -1,22 +1,29 @@
 package ru.yandex.masterbot.port;
 
+import org.jspecify.annotations.NonNull;
 import ru.yandex.masterbot.domain.channel.Channel;
 
 /**
- * Распределённая блокировка polling-процесса для канала.
+ * Управляет распределённой блокировкой polling-канала.
  *
- * <p>Гарантирует, что только один экземпляр приложения одновременно опрашивает конкретный канал.
+ * <p>Блокировка должна удерживаться на протяжении всего polling-цикла.
  */
 public interface ChannelLock {
 
   /**
-   * Пытается получить блокировку канала.
+   * Пытается получить блокировку указанного канала.
    *
-   * @return true, если блокировка получена или уже принадлежит этому экземпляру; false, если канал
-   *     заблокирован другим экземпляром.
+   * @return true, если блокировка получена текущим экземпляром
    */
-  boolean tryAcquire(Channel channel);
+  boolean tryAcquire(@NonNull Channel channel);
 
-  /** Освобождает блокировку, принадлежащую этому экземпляру. */
-  void release(Channel channel);
+  /**
+   * Проверяет, удерживается ли блокировка текущим экземпляром.
+   *
+   * @return true, если текущая PostgreSQL-сессия продолжает владеть блокировкой
+   */
+  boolean isHeld(@NonNull Channel channel);
+
+  /** Освобождает блокировку указанного канала. */
+  void release(@NonNull Channel channel);
 }
