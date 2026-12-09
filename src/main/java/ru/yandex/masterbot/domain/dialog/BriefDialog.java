@@ -17,7 +17,13 @@ import ru.yandex.masterbot.domain.channel.Target;
 /** Чистая логика диалога заполнения и подтверждения брифа. */
 public class BriefDialog {
 
-  private static final String GREETING = "Здравствуйте! Давайте заполним бриф проекта.";
+  private static final String GREETING =
+      """
+      Здравствуйте! Давайте заполним бриф проекта.
+
+          Ваши ответы будут обрабатываться автоматически,
+          в том числе с использованием технологий искусственного интеллекта.\
+      """;
   private static final String UNSUPPORTED_MESSAGE =
       "Пожалуйста, отправьте текстовый ответ. Файлы и стикеры пока не поддерживаются.";
   private static final String STALE_DRAFT_MESSAGE = "Черновик неактуален.";
@@ -41,6 +47,31 @@ public class BriefDialog {
     return new DialogResult(
         state,
         List.of(message(target, GREETING), message(target, BriefField.PROJECT_NAME.question())));
+  }
+
+  /**
+   * Восстанавливает диалог после команды продолжения.
+   *
+   * <p>Повторно показывает текущий вопрос, сводку или выбор поля в зависимости от фазы диалога.
+   */
+  public DialogResult resume(DialogState state, Instant now, MessengerCapabilities capabilities) {
+
+    Objects.requireNonNull(state, "состояние не должно быть null");
+    Objects.requireNonNull(now, "время не должно быть null");
+    Objects.requireNonNull(capabilities, "возможности мессенджера не должны быть null");
+
+    DialogState activeState = withActivity(state, now);
+
+    return switch (activeState.phase()) {
+      case ASKING, EDITING ->
+          new DialogResult(
+              activeState,
+              List.of(message(activeState.target(), activeState.currentField().question())));
+      case REVIEW -> buildSummary(activeState, capabilities);
+      case SELECTING_FIELD -> showFieldSelection(activeState, now, capabilities);
+      case SUBMITTED, CANCELLED ->
+          new DialogResult(activeState, List.of(message(activeState.target(), COMPLETED_MESSAGE)));
+    };
   }
 
   /**

@@ -1,85 +1,105 @@
 package ru.yandex.masterbot.adapter.persistence.adapter;
 
+import com.fasterxml.jackson.core.type.TypeReference;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
+import java.util.Map;
 import java.util.Optional;
 import lombok.RequiredArgsConstructor;
 import org.jspecify.annotations.NonNull;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+import ru.yandex.masterbot.adapter.persistence.entity.DialogStateEntity;
+import ru.yandex.masterbot.adapter.persistence.entity.embeddable.DialogStateId;
 import ru.yandex.masterbot.adapter.persistence.repository.DialogStatesJpaRepository;
+import ru.yandex.masterbot.application.dialog.DialogKey;
 import ru.yandex.masterbot.application.dialog.DialogStateStore;
+import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Target;
+import ru.yandex.masterbot.domain.dialog.DialogPhase;
 import ru.yandex.masterbot.domain.dialog.DialogState;
 
-/**
- * Persistence-адаптер для хранения состояний диалогов.
- *
- * <p>Реализует порт DialogStateStore через Spring Data JPA.
- *
- * <p>Отвечает за преобразование доменной модели DialogState в JPA-сущность DialogStateEntity и
- * обратно.
- *
- * <p>Состояние диалога должно сохраняться между сообщениями пользователя и перезапусками
- * приложения.
- */
+/** Persistence-адаптер для хранения состояний диалогов в PostgreSQL. */
 @Repository
 @RequiredArgsConstructor
 public class DialogStateStoreAdapter implements DialogStateStore {
 
-  private final DialogStatesJpaRepository repository;
+  private static final TypeReference<Map<String, Object>> MAP_TYPE = new TypeReference<>() {};
 
-  /**
-   * Находит состояние диалога по целевому каналу и чату.
-   *
-   * @param target канал и идентификатор чата
-   * @return состояние диалога, если оно существует
-   */
+  private final DialogStatesJpaRepository repository;
+  private final ObjectMapper objectMapper;
+
   @NonNull
   @Override
   @Transactional(readOnly = true)
-  public Optional<DialogState> find(@NonNull Target target) {
+  public Optional<DialogState> find(@NonNull DialogKey key) {
+    DialogStateId id = toId(key);
 
-    throw new UnsupportedOperationException(
-        """
-            // TODO: Сформировать DialogStateId.
-            // TODO: Найти DialogStateEntity через repository.
-            // TODO: Преобразовать Entity в доменный DialogState.
-            // TODO: Вернуть Optional.empty(), если записи нет.
-        """);
+    return repository.findById(id).map(this::toDomain);
   }
 
-  /**
-   * Сохраняет новое или обновлённое состояние диалога.
-   *
-   * <p>При сохранении необходимо перенести в JSONB все данные, необходимые для восстановления
-   * сценария: currentField, answers, draftVersion, lastActivityAt, completed.
-   */
   @Override
   @Transactional
-  public void save(@NonNull DialogState state) {
+  public void save(@NonNull DialogKey key, @NonNull DialogState state) {
+    validateOwnership(key, state);
 
-    throw new UnsupportedOperationException(
-        """
-            // TODO: Получить Target из DialogState.
-            // TODO: Сформировать DialogStateId.
-            // TODO: Найти существующую DialogStateEntity.
-            // TODO: Преобразовать DialogState в DialogStateEntity.
-            // TODO: Сохранить сущность через repository.
-        """);
+    DialogStateId id = toId(key);
+    DialogStateEntity entity =
+        repository.findById(id).orElseGet(() -> DialogStateEntity.builder().id(id).build());
+
+    entity.setState(state.phase().name());
+    entity.setData(toData(state));
+
+    repository.save(entity);
   }
 
-  /**
-   * Удаляет состояние диалога пользователя.
-   *
-   * <p>Используется при завершении или отмене сценария.
-   */
   @Override
   @Transactional
-  public void delete(@NonNull Target target) {
-
-    throw new UnsupportedOperationException(
-        """
-            // TODO: Сформировать DialogStateId.
-            // TODO: Удалить запись через repository.
-        """);
+  public void delete(@NonNull DialogKey key) {
+    repository.deleteById(toId(key));
   }
+
+  private DialogState toDomain(DialogStateEntity entity) {
+    PersistedDialogState data =
+        objectMapper.convertValue(entity.getData(), PersistedDialogState.class);
+
+    return new DialogState(
+        data.currentField(),
+        data.answers(),
+        data.draftVersion(),
+        data.lastActivityAt(),
+        data.target(),
+        data.phase());
+  }
+
+  private Map<String, Object> toData(DialogState state) {
+    PersistedDialogState data =
+        new PersistedDialogState(
+            state.currentField(),
+            state.answers(),
+            state.draftVersion(),
+            state.lastActivityAt(),
+            state.target(),
+            state.phase());
+
+    return objectMapper.convertValue(data, MAP_TYPE);
+  }
+
+  private DialogStateId toId(DialogKey key) {
+    return new DialogStateId(key.channel().name(), key.userId());
+  }
+
+  private void validateOwnership(DialogKey key, DialogState state) {
+    if (key.channel() != state.target().channel()) {
+      throw new IllegalArgumentException("канал ключа не совпадает с каналом состояния");
+    }
+  }
+
+  private record PersistedDialogState(
+      BriefField currentField,
+      Map<BriefField, String> answers,
+      long draftVersion,
+      Instant lastActivityAt,
+      Target target,
+      DialogPhase phase) {}
 }
