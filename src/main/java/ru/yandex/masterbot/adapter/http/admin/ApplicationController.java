@@ -10,6 +10,7 @@ import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import java.time.Instant;
+import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -22,14 +23,22 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationDetailsResponse;
+import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationListItemResponse;
 import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationListResponse;
 import ru.yandex.masterbot.adapter.http.admin.dto.TransitionRequest;
+import ru.yandex.masterbot.application.admin.ApplicationListService;
 
 /** HTTP-контроллер административных операций с заявками. */
 @RestController
 @RequestMapping("/api/v1/applications")
 @Tag(name = "Applications", description = "Управление заявками")
 public class ApplicationController {
+
+  private final ApplicationListService applicationListService;
+
+  public ApplicationController(ApplicationListService applicationListService) {
+    this.applicationListService = applicationListService;
+  }
 
   @GetMapping("/{id}")
   @Operation(
@@ -63,58 +72,64 @@ public class ApplicationController {
       summary = "Получить список заявок",
       description =
           "Возвращает список заявок с фильтрацией и курсорной пагинацией. "
-              + "Курсор используется для перехода к следующей странице. "
-              + "Состав полей элемента списка и структура ответа являются предварительными "
-              + "и подлежат согласованию с командой.")
+              + "Курсор используется для перехода к следующей странице. ")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
         description = "Список заявок получен",
         content = @Content(schema = @Schema(implementation = ApplicationListResponse.class))),
     @ApiResponse(
-        responseCode = "401",
-        description = "Отсутствует или неверный токен администратора",
+        responseCode = "422",
+        description = "Некорректные параметры запроса: limit, cursor или значения фильтров",
         content = @Content),
     @ApiResponse(
-        responseCode = "501",
-        description = "Заглушка: реализация бизнес-логики ещё не выполнена",
+        responseCode = "401",
+        description = "Отсутствует или неверный токен администратора",
         content = @Content)
   })
   public ResponseEntity<ApplicationListResponse> getApplications(
-      @Parameter(description = "Фильтр по статусу заявки", example = "IN_REVIEW")
+      @Parameter(description = "Filter by application status", example = "IN_REVIEW")
           @RequestParam(required = false)
           String status,
-      @Parameter(description = "Фильтр по источнику заявки", example = "LANDING")
+      @Parameter(description = "Filter by application source", example = "LANDING")
           @RequestParam(required = false)
           String source,
-      @Parameter(description = "Фильтр по рекомендации", example = "ACCEPT")
+      @Parameter(description = "Filter by latest successful recommendation", example = "accept")
           @RequestParam(required = false)
           String recommendation,
-      @Parameter(
-              description = "Начало периода создания заявки включительно",
-              example = "2026-11-01T00:00:00Z")
-          @RequestParam(required = false)
+      @Parameter(description = "Inclusive start of creation period") @RequestParam(required = false)
           Instant createdFrom,
-      @Parameter(
-              description = "Конец периода создания заявки включительно",
-              example = "2026-11-23T23:59:59Z")
-          @RequestParam(required = false)
+      @Parameter(description = "Inclusive end of creation period") @RequestParam(required = false)
           Instant createdTo,
-      @Parameter(description = "Логин заявителя", example = "ivanov")
-          @RequestParam(required = false)
-          String requester,
-      @Parameter(description = "Поиск по подстроке в названии заявки", example = "CRM")
+      @Parameter(description = "Search by project title", example = "CRM")
           @RequestParam(required = false)
           String q,
-      @Parameter(description = "Курсор следующей страницы") @RequestParam(required = false)
+      @Parameter(description = "Cursor for the next page") @RequestParam(required = false)
           String cursor,
       @Parameter(
-              description = "Количество заявок на странице, от 1 до 100",
+              description = "Page size, from 1 to 100",
               schema = @Schema(type = "integer", minimum = "1", maximum = "100"))
           @RequestParam(required = false)
           Integer limit) {
 
-    return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    var page =
+        applicationListService.list(
+            status, source, recommendation, createdFrom, createdTo, q, cursor, limit);
+
+    List<ApplicationListItemResponse> items =
+        page.items().stream()
+            .map(item ->
+                new ApplicationListItemResponse(
+                    item.id(),
+                    item.number(),
+                    item.title(),
+                    item.source(),
+                    item.status(),
+                    item.requesterName(),
+                    item.createdAt()))
+            .toList();
+
+    return ResponseEntity.ok(new ApplicationListResponse(items, page.nextCursor()));
   }
 
   @PostMapping("/{id}/transitions")
