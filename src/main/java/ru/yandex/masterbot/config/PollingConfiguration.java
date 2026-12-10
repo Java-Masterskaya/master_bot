@@ -5,7 +5,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import ru.yandex.masterbot.adapter.telegram.TelegramUpdateSource;
-import ru.yandex.masterbot.adapter.yandex360.YandexUpdateSource;
+import ru.yandex.masterbot.adapter.yandex360.inbound.YandexUpdateSource;
 import ru.yandex.masterbot.application.channel.ChannelCursorStore;
 import ru.yandex.masterbot.application.channel.ChannelPollingHealth;
 import ru.yandex.masterbot.application.channel.ChannelPollingLifecycle;
