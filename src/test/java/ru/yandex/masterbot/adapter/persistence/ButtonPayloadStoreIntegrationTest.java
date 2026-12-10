@@ -7,6 +7,8 @@ import java.nio.charset.StandardCharsets;
 import java.sql.Connection;
 import java.sql.SQLException;
 import java.sql.Statement;
+import java.sql.Timestamp;
+import java.time.Instant;
 import java.util.UUID;
 import javax.sql.DataSource;
 import org.flywaydb.core.Flyway;
@@ -14,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.domain.channel.Channel;
@@ -68,6 +71,30 @@ class ButtonPayloadStoreIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  @Transactional
+  void deletesOnlyRecordsBeforeThresholdAndSupportsRepeatedCleanup() {
+    Target target = new Target(Channel.TELEGRAM, "cleanup");
+    Instant threshold = Instant.parse("2000-01-08T00:00:00Z");
+    String oldToken = insertButtonPayload(target, threshold.minusSeconds(1));
+    String boundaryToken = insertButtonPayload(target, threshold);
+    String recentToken = insertButtonPayload(target, threshold.plusSeconds(1));
+
+    assertThat(store.deleteOlderThan(threshold)).isEqualTo(1);
+    assertThat(store.find(target, oldToken)).isEmpty();
+    assertThat(store.find(target, boundaryToken))
+        .contains(new StoredButtonPayload("confirm", "payload"));
+    assertThat(store.find(target, recentToken))
+        .contains(new StoredButtonPayload("confirm", "payload"));
+
+    assertThat(store.deleteOlderThan(threshold)).isZero();
+    assertThat(store.find(target, oldToken)).isEmpty();
+    assertThat(store.find(target, boundaryToken))
+        .contains(new StoredButtonPayload("confirm", "payload"));
+    assertThat(store.find(target, recentToken))
+        .contains(new StoredButtonPayload("confirm", "payload"));
+  }
+
+  @Test
   void upgradesV1WithoutLosingExistingDataAndEnforcesConstraints() throws SQLException {
     String schema = "tg02_" + UUID.randomUUID().toString().replace("-", "");
     try (Connection connection = dataSource.getConnection();
@@ -113,5 +140,24 @@ class ButtonPayloadStoreIntegrationTest extends AbstractIntegrationTest {
                       + ".button_payloads VALUES ('array', 'TELEGRAM', '[]', NOW())"))
           .isInstanceOf(SQLException.class);
     }
+  }
+
+  private String insertButtonPayload(Target target, Instant createdAt) {
+    String token = UUID.randomUUID().toString();
+
+    jdbc.update(
+        """
+        INSERT INTO button_payloads (token, channel, payload, created_at)
+        VALUES (
+            ?, ?,
+            jsonb_build_object(
+                'chatId', CAST(? AS text), 'actionId', 'confirm', 'payload', 'payload'),
+            ?)
+        """,
+        token,
+        target.channel().name(),
+        target.chatId(),
+        Timestamp.from(createdAt));
+    return token;
   }
 }
