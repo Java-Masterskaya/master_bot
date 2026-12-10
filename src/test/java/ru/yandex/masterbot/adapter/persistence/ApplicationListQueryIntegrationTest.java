@@ -45,6 +45,19 @@ class ApplicationListQueryIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  void sourceFilterIsCaseInsensitiveAndTrimsWhitespace() {
+    String query = "source-normalization-" + UUID.randomUUID();
+
+    UUID matching =
+        insert("LANDING", "NEW", query + " project", Instant.parse("2026-11-15T12:00:00Z"));
+
+    ApplicationListService.Page page =
+        applicationListService.list(null, " landing ", null, null, null, query, null, 20);
+
+    assertThat(page.items()).extracting(Item::id).containsExactly(matching);
+  }
+
+  @Test
   void recommendationUsesLatestSuccessfulDoneResultAndIgnoresLaterFailure() {
     UUID applicationId = insert("LANDING", "NEW", "Recommendation project", "2026-11-15T12:00:00Z");
 

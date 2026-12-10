@@ -89,7 +89,7 @@ public class ApplicationListService {
       }
     }
 
-    String normalizedSource = normalize(source);
+    String normalizedSource = normalizeUpper(source);
     String normalizedRecommendation = normalizeLower(recommendation);
 
     if (normalizedRecommendation != null

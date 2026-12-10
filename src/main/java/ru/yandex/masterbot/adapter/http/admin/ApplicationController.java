@@ -79,6 +79,10 @@ public class ApplicationController {
         description = "Список заявок получен",
         content = @Content(schema = @Schema(implementation = ApplicationListResponse.class))),
     @ApiResponse(
+        responseCode = "422",
+        description = "Некорректные параметры запроса: limit, cursor или значения фильтров",
+        content = @Content),
+    @ApiResponse(
         responseCode = "401",
         description = "Отсутствует или неверный токен администратора",
         content = @Content)
