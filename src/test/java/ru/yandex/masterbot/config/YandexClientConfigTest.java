@@ -8,8 +8,8 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.client.RestClient;
-import ru.yandex.masterbot.adapter.yandex360.YandexUpdateSource;
 import ru.yandex.masterbot.adapter.yandex360.client.YandexClient;
+import ru.yandex.masterbot.adapter.yandex360.inbound.YandexUpdateSource;
 import ru.yandex.masterbot.domain.channel.Channel;
 
 class YandexClientConfigTest {
