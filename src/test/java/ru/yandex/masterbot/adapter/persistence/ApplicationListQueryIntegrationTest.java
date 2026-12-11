@@ -10,11 +10,11 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.application.admin.ApplicationListService;
 import ru.yandex.masterbot.port.ApplicationListQuery;
 import ru.yandex.masterbot.port.ApplicationListQuery.Filter;
 import ru.yandex.masterbot.port.ApplicationListQuery.Item;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @Transactional
 class ApplicationListQueryIntegrationTest extends AbstractIntegrationTest {
