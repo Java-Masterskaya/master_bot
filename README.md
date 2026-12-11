@@ -408,7 +408,7 @@ Intake-токен физически не может пройти admin-цепо
 **Реализовано ядро обработки сообщений и интеграция с мессенджерами**
 
 - Реализована единая архитектура взаимодействия с мессенджерами через порты и адаптеры (`UpdateSource`,
-  `MessengerSender`, `MessengerCapabilities`).
+  `MessengerSender`, `DefaultMessengerCapabilities`).
 - Добавлены адаптеры Telegram и Yandex 360 для получения и нормализации входящих событий.
 - Реализован общий `ChannelPollingLifecycle` на базе Spring `SmartLifecycle` и virtual threads.
 - Добавлена корректная остановка polling-потоков и обработка ошибок с экспоненциальным backoff и jitter.

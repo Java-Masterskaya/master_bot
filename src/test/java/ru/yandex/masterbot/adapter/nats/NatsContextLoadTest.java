@@ -8,12 +8,13 @@ import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 import org.testcontainers.utility.DockerImageName;
-import ru.yandex.masterbot.AbstractIntegrationTest;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @Testcontainers
 @SpringBootTest
 class NatsContextLoadTest extends AbstractIntegrationTest {
 
+  @SuppressWarnings("resource")
   @Container
   static final GenericContainer<?> NATS =
       new GenericContainer<>(DockerImageName.parse("nats:2-alpine"))

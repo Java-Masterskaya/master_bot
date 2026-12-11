@@ -13,11 +13,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
+import ru.yandex.masterbot.adapter.common.DefaultMessengerCapabilities;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.ChannelUserRef;
 import ru.yandex.masterbot.domain.channel.IncomingEvent;
 import ru.yandex.masterbot.domain.channel.Target;
+import ru.yandex.masterbot.port.MessengerCapabilities;
+import ru.yandex.masterbot.test.TestMessengerCapabilities;
 
 class BriefDialogTest {
 
@@ -25,7 +28,7 @@ class BriefDialogTest {
   private static final Instant NEXT_TIME = Instant.parse("2026-11-30T12:01:00Z");
 
   private static final MessengerCapabilities BUTTON_CAPABILITIES =
-      new MessengerCapabilities(4096, true);
+      new TestMessengerCapabilities(4096, true, false);
   private static final Target TARGET = new Target(Channel.TELEGRAM, "chat-1");
 
   private static final ChannelUserRef USER =
@@ -128,7 +131,8 @@ class BriefDialogTest {
 
   @Test
   void supportsNumericActionsWhenButtonsAreUnavailable() {
-    MessengerCapabilities capabilities = new MessengerCapabilities(4096, false);
+    DefaultMessengerCapabilities capabilities =
+        new DefaultMessengerCapabilities(4096, false, false);
     DialogState state = filledState(capabilities);
 
     assertTrue(state.phase() == DialogPhase.REVIEW);
@@ -160,7 +164,7 @@ class BriefDialogTest {
 
   @Test
   void splitsLongSummaryWithoutExceedingMessageLimit() {
-    MessengerCapabilities capabilities = new MessengerCapabilities(100, true);
+    DefaultMessengerCapabilities capabilities = new DefaultMessengerCapabilities(100, true, false);
 
     DialogResult summary = filledResult(capabilities);
 
@@ -177,7 +181,7 @@ class BriefDialogTest {
 
   @Test
   void splitsOversizedFieldByUnicodeCodePoints() {
-    MessengerCapabilities capabilities = new MessengerCapabilities(100, true);
+    DefaultMessengerCapabilities capabilities = new DefaultMessengerCapabilities(100, true, false);
     String longAnswer = "😀".repeat(3000);
 
     List<String> answers =
@@ -273,7 +277,7 @@ class BriefDialogTest {
     IncomingEvent unsupported =
         new IncomingEvent.Unsupported(Channel.TELEGRAM, "update-2", USER, "sticker");
 
-    DialogResult result = dialog.handle(initialState, unsupported, NEXT_TIME);
+    DialogResult result = dialog.handle(initialState, unsupported, NEXT_TIME, BUTTON_CAPABILITIES);
 
     assertEquals(BriefField.PROJECT_NAME, result.newState().currentField());
     assertEquals(initialState.answers(), result.newState().answers());
@@ -312,10 +316,11 @@ class BriefDialogTest {
             "Java",
             "Один месяц",
             "user@example.org")) {
-      state = dialog.handle(state, text(answer), NEXT_TIME).newState();
+      state = dialog.handle(state, text(answer), NEXT_TIME, BUTTON_CAPABILITIES).newState();
     }
 
-    DialogResult result = dialog.handle(state, text("Лишний ответ"), NEXT_TIME);
+    DialogResult result =
+        dialog.handle(state, text("Лишний ответ"), NEXT_TIME, BUTTON_CAPABILITIES);
 
     assertEquals(state, result.newState());
     assertEquals(BriefField.values().length, result.newState().answers().size());
@@ -327,7 +332,7 @@ class BriefDialogTest {
     DialogState state = new DialogState(field, java.util.Map.of(), 0, START_TIME, TARGET, false);
 
     String answer = "Свободный текст";
-    DialogResult result = dialog.handle(state, text(answer), NEXT_TIME);
+    DialogResult result = dialog.handle(state, text(answer), NEXT_TIME, BUTTON_CAPABILITIES);
 
     assertEquals(answer, result.newState().answers().get(field));
     assertEquals(1, result.newState().draftVersion());
