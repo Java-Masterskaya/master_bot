@@ -15,11 +15,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.Target;
 import ru.yandex.masterbot.port.ButtonPayloadStore;
 import ru.yandex.masterbot.port.ButtonPayloadStore.StoredButtonPayload;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 class ButtonPayloadStoreIntegrationTest extends AbstractIntegrationTest {
   @Autowired private ButtonPayloadStore store;

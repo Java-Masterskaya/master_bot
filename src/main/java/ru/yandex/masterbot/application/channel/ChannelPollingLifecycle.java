@@ -9,6 +9,7 @@ import java.util.concurrent.locks.LockSupport;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
 import org.springframework.context.SmartLifecycle;
+import ru.yandex.masterbot.application.channel.exception.ChannelLockLostException;
 import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.IncomingEvent;

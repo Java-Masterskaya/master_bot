@@ -1,4 +1,4 @@
-package ru.yandex.masterbot.application.channel;
+package ru.yandex.masterbot.application.channel.exception;
 
 import org.jspecify.annotations.NonNull;
 

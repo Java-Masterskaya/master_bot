@@ -23,7 +23,6 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.adapter.persistence.entity.ApplicationEntity;
 import ru.yandex.masterbot.adapter.persistence.mapper.ApplicationMapper;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
@@ -34,6 +33,7 @@ import ru.yandex.masterbot.domain.ApplicationStatus;
 import ru.yandex.masterbot.domain.IllegalStatusTransitionException;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.requester.Requester;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 

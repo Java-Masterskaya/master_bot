@@ -4,6 +4,7 @@ import java.util.Arrays;
 import java.util.List;
 import java.util.Objects;
 import org.jspecify.annotations.NonNull;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.adapter.yandex360.client.YandexClient;
@@ -17,6 +18,7 @@ import ru.yandex.masterbot.domain.channel.IncomingEvent;
 import ru.yandex.masterbot.port.UpdateSource;
 
 @Component
+@Qualifier("yandexUpdateSource")
 @ConditionalOnProperty(prefix = "app.channels.yandex360", name = "enabled", havingValue = "true")
 public class YandexUpdateSource implements UpdateSource {
 

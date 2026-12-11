@@ -15,7 +15,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.adapter.persistence.repository.ChannelInboxJpaRepository;
 import ru.yandex.masterbot.application.channel.ChannelCursorStore;
 import ru.yandex.masterbot.application.channel.ChannelPollingHealth;
@@ -30,6 +29,7 @@ import ru.yandex.masterbot.port.ChannelLock;
 import ru.yandex.masterbot.port.EventInbox;
 import ru.yandex.masterbot.port.EventStatus;
 import ru.yandex.masterbot.port.UpdateSource;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 class ChannelPollingRecoveryIntegrationTest extends AbstractIntegrationTest {
 

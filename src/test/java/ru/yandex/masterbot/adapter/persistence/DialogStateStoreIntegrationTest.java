@@ -10,7 +10,6 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.InvalidDataAccessApiUsageException;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.application.dialog.DialogKey;
 import ru.yandex.masterbot.application.dialog.DialogStateStore;
 import ru.yandex.masterbot.domain.brief.BriefField;
@@ -18,6 +17,7 @@ import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.Target;
 import ru.yandex.masterbot.domain.dialog.DialogPhase;
 import ru.yandex.masterbot.domain.dialog.DialogState;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @Transactional
 @TestPropertySource(properties = "spring.datasource.hikari.pool-name=dialog-state-store-test")
