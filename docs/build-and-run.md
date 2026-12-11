@@ -22,7 +22,7 @@
 значения, затем загрузите их в окружение shell:
 
 ```bash
-cp .env.example .env # Скопировать файл-шаблон `.env.example` в рабочий файл `.env`
+cp .env.example .env # ⚠️ Если файла еще нет - скопировать файл-шаблон `.env.example` в рабочий файл `.env`
 ```
 
 ```bash
@@ -89,7 +89,7 @@ Compose запускает **PostgreSQL + NATS (JetStream) + приложени�
 Здесь используется только `.env`, профиль `local` не нужен.
 
 ```bash
-cp .env.example .env  # если файла .env ещё нет
+cp .env.example .env  # ⚠️ если файла .env ещё нет
 ```
 
 ```bash
@@ -146,7 +146,12 @@ docker compose up -d postgres
 ./gradlew bootRun --args='--spring.profiles.active=local' --stacktrace
 ```
 
-Или профиль `prod` (для `prod` необходимо заполнить в [application-prod.yml](../src/main/resources/application-prod.yml) недостающие значения токенов)
+Второй инстанс (если нужно несколько) `local` - в новом терминале
+```bash
+./gradlew bootRun --args='--spring.profiles.active=local --server.port=8081' --stacktrace
+```
+
+Для прода профиль `prod` (для `prod` необходимо заполнить в [application-prod.yml](../src/main/resources/application-prod.yml) недостающие значения токенов)
 ```bash
 ./gradlew bootRun --args='--spring.profiles.active=prod' --stacktrace
 ```

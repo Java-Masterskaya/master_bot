@@ -29,7 +29,7 @@ public class YandexChannelAdapter implements ChannelAdapter {
     this.sender = Objects.requireNonNull(sender);
     this.capabilities = Objects.requireNonNull(capabilities);
     this.classifier = Objects.requireNonNull(classifier);
-    this.updateSource = Objects.requireNonNull(updateSource);
+    this.updateSource = updateSource;
   }
 
   @Override

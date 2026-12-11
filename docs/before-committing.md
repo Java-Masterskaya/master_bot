@@ -16,10 +16,8 @@
 ./gradlew spotlessCheck checkstyleMain
 ```
 
-Если чекстайл не проходит из-за предупреждений WARNING - попробуйте исправить предупреждения в коде.  
-Файл [suppressions.xml](/config/checkstyle/suppressions.xml) подавляет только WARNINGS для javaDoc.  
-Если предупреждение убрать не получается - согласуйте увеличение значения maxWarnings в build.gradle.kts до
-необходимого вам числа.
+Если чекстайл не проходит из-за предупреждений WARNING - попробуйте исправить предупреждения в коде.   
+Если предупреждение убрать не получается - измените [suppressions.xml](/config/checkstyle/suppressions.xml).
 
 **3. Полная проверка перед коммитом**
 
