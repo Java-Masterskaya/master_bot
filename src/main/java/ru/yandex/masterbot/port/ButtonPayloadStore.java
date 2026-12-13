@@ -1,5 +1,6 @@
 package ru.yandex.masterbot.port;
 
+import java.time.Instant;
 import java.util.Optional;
 import ru.yandex.masterbot.domain.channel.Target;
 
@@ -17,6 +18,9 @@ public interface ButtonPayloadStore {
    * регистре. Ошибка чтения не считается отсутствием токена.
    */
   Optional<StoredButtonPayload> find(Target target, String token);
+
+  /** Удаляет записи, созданные строго раньше порога, и возвращает их количество. */
+  int deleteOlderThan(Instant threshold);
 
   record StoredButtonPayload(String actionId, String payload) {
     @Override
