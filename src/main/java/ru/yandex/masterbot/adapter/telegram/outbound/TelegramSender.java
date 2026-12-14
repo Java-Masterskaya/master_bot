@@ -9,6 +9,8 @@ import ru.yandex.masterbot.adapter.telegram.client.dto.TelegramInlineKeyboardMar
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
+import ru.yandex.masterbot.domain.channel.Target;
+import ru.yandex.masterbot.port.ButtonPayloadStore;
 import ru.yandex.masterbot.port.MessengerSendException;
 import ru.yandex.masterbot.port.MessengerSender;
 
@@ -16,10 +18,13 @@ import ru.yandex.masterbot.port.MessengerSender;
 public final class TelegramSender implements MessengerSender {
   private final TelegramClient client;
   private final TelegramRateLimiter rateLimiter;
+  private final ButtonPayloadStore payloadStore;
 
-  public TelegramSender(TelegramClient client, TelegramRateLimiter rateLimiter) {
+  public TelegramSender(
+      TelegramClient client, TelegramRateLimiter rateLimiter, ButtonPayloadStore payloadStore) {
     this.client = Objects.requireNonNull(client);
     this.rateLimiter = Objects.requireNonNull(rateLimiter);
+    this.payloadStore = Objects.requireNonNull(payloadStore);
   }
 
   @Override
@@ -35,7 +40,9 @@ public final class TelegramSender implements MessengerSender {
     try {
       rateLimiter.acquire(message.target().chatId());
       client.sendMessage(
-          message.target().chatId(), message.text(), toTelegramKeyboard(message.buttons()));
+          message.target().chatId(),
+          message.text(),
+          toTelegramKeyboard(message.target(), message.buttons()));
     } catch (InterruptedException exception) {
       Thread.currentThread().interrupt();
       throw new MessengerSendException("Telegram send was interrupted", exception);
@@ -44,7 +51,8 @@ public final class TelegramSender implements MessengerSender {
     }
   }
 
-  private TelegramInlineKeyboardMarkup toTelegramKeyboard(List<List<Button>> buttons) {
+  private TelegramInlineKeyboardMarkup toTelegramKeyboard(
+      Target target, List<List<Button>> buttons) {
     if (buttons == null || buttons.isEmpty()) {
       return null;
     }
@@ -53,8 +61,10 @@ public final class TelegramSender implements MessengerSender {
         buttons.stream()
             .map(row ->
                 row.stream()
-                    .map(button ->
-                        new TelegramInlineKeyboardButton(button.title(), button.payload()))
+                    .map(button -> {
+                      String token = payloadStore.save(target, button.actionId(), button.payload());
+                      return new TelegramInlineKeyboardButton(button.title(), token);
+                    })
                     .toList())
             .toList();
 

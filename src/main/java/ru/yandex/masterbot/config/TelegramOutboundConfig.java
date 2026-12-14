@@ -8,6 +8,7 @@ import ru.yandex.masterbot.adapter.telegram.outbound.TelegramMessengerCapabiliti
 import ru.yandex.masterbot.adapter.telegram.outbound.TelegramRateLimiter;
 import ru.yandex.masterbot.adapter.telegram.outbound.TelegramSendErrorClassifier;
 import ru.yandex.masterbot.adapter.telegram.outbound.TelegramSender;
+import ru.yandex.masterbot.port.ButtonPayloadStore;
 import ru.yandex.masterbot.port.MessengerCapabilities;
 import ru.yandex.masterbot.port.MessengerSender;
 import ru.yandex.masterbot.port.SendErrorClassifier;
@@ -22,8 +23,9 @@ public class TelegramOutboundConfig {
   }
 
   @Bean
-  public MessengerSender telegramSender(TelegramClient client, TelegramRateLimiter rateLimiter) {
-    return new TelegramSender(client, rateLimiter);
+  public MessengerSender telegramSender(
+      TelegramClient client, TelegramRateLimiter rateLimiter, ButtonPayloadStore payloadStore) {
+    return new TelegramSender(client, rateLimiter, payloadStore);
   }
 
   @Bean

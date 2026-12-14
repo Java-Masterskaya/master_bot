@@ -8,6 +8,10 @@ import static com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.junit5.WireMockRuntimeInfo;
@@ -22,6 +26,7 @@ import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
 import ru.yandex.masterbot.domain.channel.Target;
+import ru.yandex.masterbot.port.ButtonPayloadStore;
 import ru.yandex.masterbot.port.MessengerSendException;
 import ru.yandex.masterbot.port.SendFailureKind;
 
@@ -30,9 +35,15 @@ class TelegramSenderTest {
   private static final String TOKEN = "123:test-secret";
   private static final String PREFIX = "/bot" + TOKEN;
 
+  private static final String SUBMIT_UUID = "11111111-1111-4111-8111-111111111111";
+  private static final String CANCEL_UUID = "22222222-2222-4222-8222-222222222222";
+
+  private static final Target TARGET = new Target(Channel.TELEGRAM, "-100123");
+
   private WireMockRuntimeInfo wireMock;
   private TelegramSender sender;
   private TelegramSendErrorClassifier classifier;
+  private ButtonPayloadStore payloadStore;
 
   @BeforeEach
   void setUp(WireMockRuntimeInfo runtimeInfo) {
@@ -47,17 +58,21 @@ class TelegramSenderTest {
             Duration.ofSeconds(2),
             Duration.ofSeconds(35));
 
-    sender = new TelegramSender(client, new TelegramRateLimiter());
+    payloadStore = mock(ButtonPayloadStore.class);
+    sender = new TelegramSender(client, new TelegramRateLimiter(), payloadStore);
     classifier = new TelegramSendErrorClassifier();
   }
 
   @Test
-  void sendsMessageWithInlineKeyboard() throws MessengerSendException {
+  void sendsMessageWithInlineKeyboardUsingStoredPayloadTokens() throws MessengerSendException {
     stubSentMessage();
+
+    when(payloadStore.save(TARGET, "submit", "submit-token")).thenReturn(SUBMIT_UUID);
+    when(payloadStore.save(TARGET, "cancel", "cancel-token")).thenReturn(CANCEL_UUID);
 
     OutgoingMessage message =
         new OutgoingMessage(
-            new Target(Channel.TELEGRAM, "-100123"),
+            TARGET,
             "Привет",
             List.of(
                 List.of(new Button("submit", "Отправить", "submit-token")),
@@ -65,6 +80,9 @@ class TelegramSenderTest {
             "idempotency-key");
 
     sender.send(message);
+
+    verify(payloadStore).save(TARGET, "submit", "submit-token");
+    verify(payloadStore).save(TARGET, "cancel", "cancel-token");
 
     wireMock
         .getWireMock()
@@ -76,10 +94,22 @@ class TelegramSenderTest {
                         {
                           "chat_id":"-100123",
                           "text":"Привет",
-                          "reply_markup":{"inline_keyboard":[
-                            [{"text":"Отправить","callback_data":"submit-token"}],
-                            [{"text":"Отмена","callback_data":"cancel-token"}]
-                          ]}
+                          "reply_markup":{
+                            "inline_keyboard":[
+                              [
+                                {
+                                  "text":"Отправить",
+                                  "callback_data":"11111111-1111-4111-8111-111111111111"
+                                }
+                              ],
+                              [
+                                {
+                                  "text":"Отмена",
+                                  "callback_data":"22222222-2222-4222-8222-222222222222"
+                                }
+                              ]
+                            ]
+                          }
                         }
                         """)));
   }
@@ -88,9 +118,9 @@ class TelegramSenderTest {
   void sendsMessageWithoutKeyboard() throws MessengerSendException {
     stubSentMessage();
 
-    sender.send(
-        new OutgoingMessage(
-            new Target(Channel.TELEGRAM, "-100123"), "Обычный текст", List.of(), null));
+    sender.send(new OutgoingMessage(TARGET, "Обычный текст", List.of(), null));
+
+    verifyNoInteractions(payloadStore);
 
     wireMock
         .getWireMock()
@@ -137,7 +167,7 @@ class TelegramSenderTest {
   }
 
   private OutgoingMessage message() {
-    return new OutgoingMessage(new Target(Channel.TELEGRAM, "-100123"), "Привет", List.of(), null);
+    return new OutgoingMessage(TARGET, "Привет", List.of(), null);
   }
 
   private void stubSentMessage() {
