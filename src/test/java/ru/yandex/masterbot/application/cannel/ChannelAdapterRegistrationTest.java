@@ -1,11 +1,18 @@
 package ru.yandex.masterbot.application.cannel;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
 
 import org.junit.jupiter.api.Test;
+import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
+import org.springframework.context.annotation.Bean;
 import ru.yandex.masterbot.adapter.telegram.TelegramChannelAdapter;
 import ru.yandex.masterbot.adapter.yandex360.YandexChannelAdapter;
+import ru.yandex.masterbot.adapter.yandex360.client.YandexClient;
+import ru.yandex.masterbot.adapter.yandex360.outbound.YandexMessengerCapabilities;
+import ru.yandex.masterbot.adapter.yandex360.outbound.YandexMessengerSender;
+import ru.yandex.masterbot.adapter.yandex360.outbound.YandexSendErrorClassifier;
 import ru.yandex.masterbot.config.MessengerConfiguration;
 import ru.yandex.masterbot.test.MessengerTestConfiguration;
 
@@ -16,8 +23,12 @@ class ChannelAdapterRegistrationTest {
           .withUserConfiguration(
               MessengerConfiguration.class,
               MessengerTestConfiguration.class,
+              YandexClientTestConfiguration.class,
               TelegramChannelAdapter.class,
-              YandexChannelAdapter.class);
+              YandexChannelAdapter.class,
+              YandexMessengerSender.class,
+              YandexMessengerCapabilities.class,
+              YandexSendErrorClassifier.class);
 
   @Test
   void doesNotRegisterAdaptersWhenBothChannelsDisabled() {
@@ -57,6 +68,9 @@ class ChannelAdapterRegistrationTest {
           assertThat(context).hasNotFailed();
           assertThat(context).doesNotHaveBean(TelegramChannelAdapter.class);
           assertThat(context).hasSingleBean(YandexChannelAdapter.class);
+          assertThat(context).hasSingleBean(YandexMessengerSender.class);
+          assertThat(context).hasSingleBean(YandexMessengerCapabilities.class);
+          assertThat(context).hasSingleBean(YandexSendErrorClassifier.class);
         });
   }
 
@@ -75,5 +89,14 @@ class ChannelAdapterRegistrationTest {
           assertThat(context).hasSingleBean(TelegramChannelAdapter.class);
           assertThat(context).hasSingleBean(YandexChannelAdapter.class);
         });
+  }
+
+  @TestConfiguration(proxyBeanMethods = false)
+  static class YandexClientTestConfiguration {
+
+    @Bean
+    YandexClient yandexClient() {
+      return mock(YandexClient.class);
+    }
   }
 }
