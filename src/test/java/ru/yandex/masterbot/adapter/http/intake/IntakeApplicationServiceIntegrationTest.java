@@ -20,7 +20,6 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.adapter.persistence.entity.IdempotencyEntity;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.IntakeIdempotencyJpaRepository;
@@ -35,6 +34,7 @@ import ru.yandex.masterbot.domain.brief.Brief;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.requester.Requester;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 

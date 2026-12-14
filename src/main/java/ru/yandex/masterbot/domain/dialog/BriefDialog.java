@@ -7,12 +7,14 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.NonNull;
 import ru.yandex.masterbot.domain.brief.Brief;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.IncomingEvent;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
 import ru.yandex.masterbot.domain.channel.Target;
+import ru.yandex.masterbot.port.MessengerCapabilities;
 
 /** Чистая логика диалога заполнения и подтверждения брифа. */
 public class BriefDialog {
@@ -33,9 +35,6 @@ public class BriefDialog {
   private static final String EDIT_ACTION = "edit";
   private static final String CANCEL_ACTION = "cancel";
   private static final String EDIT_FIELD_ACTION = "edit_field";
-
-  private static final MessengerCapabilities DEFAULT_CAPABILITIES =
-      new MessengerCapabilities(4096, true);
 
   public DialogResult start(Target target, Instant now) {
     Objects.requireNonNull(target, "адресат не должен быть null");
@@ -72,16 +71,6 @@ public class BriefDialog {
       case SUBMITTED, CANCELLED ->
           new DialogResult(activeState, List.of(message(activeState.target(), COMPLETED_MESSAGE)));
     };
-  }
-
-  /**
-   * Совместимый вариант обработки с возможностями по умолчанию.
-   *
-   * @deprecated Передавайте возможности мессенджера явно.
-   */
-  @Deprecated(forRemoval = false)
-  public DialogResult handle(DialogState state, IncomingEvent event, Instant now) {
-    return handle(state, event, now, DEFAULT_CAPABILITIES);
   }
 
   public DialogResult handle(
@@ -142,8 +131,7 @@ public class BriefDialog {
     long nextVersion = state.draftVersion() + 1;
 
     if (state.phase() == DialogPhase.EDITING) {
-      DialogState reviewState =
-          new DialogState(field, answers, nextVersion, now, state.target(), DialogPhase.REVIEW);
+      DialogState reviewState = createDialogState(state, now, field, answers, nextVersion);
       return buildSummary(reviewState, capabilities);
     }
 
@@ -151,8 +139,7 @@ public class BriefDialog {
     int nextIndex = field.ordinal() + 1;
 
     if (nextIndex == fields.length) {
-      DialogState reviewState =
-          new DialogState(field, answers, nextVersion, now, state.target(), DialogPhase.REVIEW);
+      DialogState reviewState = createDialogState(state, now, field, answers, nextVersion);
       return buildSummary(reviewState, capabilities);
     }
 
@@ -161,6 +148,15 @@ public class BriefDialog {
         new DialogState(nextField, answers, nextVersion, now, state.target(), DialogPhase.ASKING);
 
     return new DialogResult(nextState, List.of(message(state.target(), nextField.question())));
+  }
+
+  private static @NonNull DialogState createDialogState(
+      DialogState state,
+      Instant now,
+      BriefField field,
+      Map<BriefField, String> answers,
+      long nextVersion) {
+    return new DialogState(field, answers, nextVersion, now, state.target(), DialogPhase.REVIEW);
   }
 
   private DialogResult handleReviewText(

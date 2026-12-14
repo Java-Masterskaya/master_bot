@@ -21,7 +21,6 @@ import java.util.concurrent.atomic.AtomicInteger;
 import javax.sql.DataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.adapter.persistence.adapter.PostgresChannelLockAdapter;
 import ru.yandex.masterbot.application.channel.ChannelCursorStore;
 import ru.yandex.masterbot.application.channel.ChannelPollingHealth;
@@ -30,6 +29,7 @@ import ru.yandex.masterbot.application.channel.IncomingEventProcessor;
 import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.port.UpdateSource;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 class PostgresChannelLockIntegrationTest extends AbstractIntegrationTest {
 

@@ -6,7 +6,6 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
@@ -86,10 +85,7 @@ class YandexUpdateSourceTest {
               "bot_request": {
                 "server_action": {
                   "name": "confirm",
-                  "payload": {
-                    "applicationId": 42,
-                    "version": 3
-                  }
+                  "payload": "v3"
                 }
               }
             },
@@ -142,10 +138,7 @@ class YandexUpdateSourceTest {
     assertEquals("103", button.updateId());
     assertEquals("confirm", button.actionId());
 
-    JsonNode payload = readTree(button.payload());
-
-    assertEquals(42, payload.get("applicationId").asInt());
-    assertEquals(3, payload.get("version").asInt());
+    assertEquals("v3", button.payload());
 
     wireMockServer.verify(
         getRequestedFor(urlPathEqualTo("/bot/v1/messages/getUpdates/"))
@@ -260,13 +253,5 @@ class YandexUpdateSourceTest {
   private void stubUpdates(String responseBody) {
     wireMockServer.stubFor(
         get(urlPathEqualTo("/bot/v1/messages/getUpdates/")).willReturn(okJson(responseBody)));
-  }
-
-  private JsonNode readTree(String json) {
-    try {
-      return objectMapper.readTree(json);
-    } catch (Exception exception) {
-      throw new AssertionError("Не удалось разобрать payload кнопки", exception);
-    }
   }
 }

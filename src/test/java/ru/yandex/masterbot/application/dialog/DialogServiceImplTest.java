@@ -23,6 +23,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.yandex.masterbot.application.application.ApplicationService;
+import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.intake.OutboxStore;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.BriefField;
@@ -34,9 +35,12 @@ import ru.yandex.masterbot.domain.dialog.BriefDialog;
 import ru.yandex.masterbot.domain.dialog.DialogPhase;
 import ru.yandex.masterbot.domain.dialog.DialogState;
 import ru.yandex.masterbot.port.ApplicationQuery;
+import ru.yandex.masterbot.port.MessengerCapabilities;
 
 @ExtendWith(MockitoExtension.class)
 class DialogServiceImplTest {
+
+  private final ChannelRegistry channelRegistry = mock(ChannelRegistry.class);
 
   private static final Instant NOW = Instant.parse("2026-12-07T12:00:00Z");
   private static final Clock CLOCK = Clock.fixed(NOW, ZoneOffset.UTC);
@@ -51,6 +55,24 @@ class DialogServiceImplTest {
   private static final Target TARGET = new Target(CHANNEL, CHAT_ID);
   private static final DialogKey KEY = new DialogKey(CHANNEL, USER_ID);
 
+  private static final MessengerCapabilities TEST_CAPABILITIES =
+      new MessengerCapabilities() {
+        @Override
+        public int maxTextLength() {
+          return 4096;
+        }
+
+        @Override
+        public boolean supportsButtons() {
+          return true;
+        }
+
+        @Override
+        public boolean supportsIdempotency() {
+          return false;
+        }
+      };
+
   @Mock private DialogStateStore stateStore;
   @Mock private ApplicationService applicationService;
   @Mock private ApplicationQuery applicationQuery;
@@ -63,8 +85,11 @@ class DialogServiceImplTest {
   void setUp() {
     briefDialog = new BriefDialog();
 
+    when(channelRegistry.capabilities(CHANNEL)).thenReturn(TEST_CAPABILITIES);
+
     service =
         new DialogServiceImpl(
+            channelRegistry,
             stateStore,
             briefDialog,
             applicationService,
@@ -266,6 +291,7 @@ class DialogServiceImplTest {
   void doesNotNotifyManagersWhenManagerChatIsNotConfigured() {
     DialogServiceImpl serviceWithoutManagers =
         new DialogServiceImpl(
+            channelRegistry,
             stateStore,
             briefDialog,
             applicationService,
@@ -319,7 +345,7 @@ class DialogServiceImplTest {
                   state,
                   text("answer-" + i, answers.get(i)),
                   NOW.plusSeconds(i + 1),
-                  new ru.yandex.masterbot.domain.dialog.MessengerCapabilities(4096, true))
+                  TEST_CAPABILITIES)
               .newState();
     }
 

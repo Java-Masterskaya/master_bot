@@ -55,6 +55,12 @@ public class ButtonPayloadStoreAdapter implements ButtonPayloadStore {
                 entity.getPayload().get("actionId"), entity.getPayload().get("payload")));
   }
 
+  @Override
+  @Transactional
+  public int deleteOlderThan(Instant threshold) {
+    return repository.deleteByCreatedAtBefore(threshold);
+  }
+
   /**
    * PostgreSQL JSONB не допускает нулевой символ и непарные суррогаты UTF-16. Проверяем строки до
    * записи в БД, чтобы исключить утечку payload через диагностические сообщения при ошибке

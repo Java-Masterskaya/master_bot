@@ -11,7 +11,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import ru.yandex.masterbot.AbstractIntegrationTest;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @AutoConfigureMockMvc
 @TestPropertySource(

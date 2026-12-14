@@ -159,7 +159,10 @@ public class YandexUpdateSource implements UpdateSource {
 
     JsonNode payload = action.payload();
 
-    String payloadString = payload == null || payload.isNull() ? "null" : payload.toString();
+    String payloadString =
+        payload == null || payload.isNull()
+            ? "null"
+            : payload.isTextual() ? payload.asText() : payload.toString();
 
     return Optional.of(
         new IncomingEvent.ButtonPress(

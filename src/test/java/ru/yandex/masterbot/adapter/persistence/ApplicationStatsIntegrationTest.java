@@ -10,8 +10,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.port.ApplicationStatsQuery;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @Transactional
 @TestPropertySource(properties = "spring.datasource.hikari.pool-name=application-stats-test")

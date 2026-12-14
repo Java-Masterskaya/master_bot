@@ -5,7 +5,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.util.ReflectionTestUtils;
-import ru.yandex.masterbot.AbstractIntegrationTest;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 class DialogServiceConfigurationIntegrationTest extends AbstractIntegrationTest {
 

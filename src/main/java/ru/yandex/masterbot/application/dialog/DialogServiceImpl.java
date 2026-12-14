@@ -6,13 +6,13 @@ import java.time.Instant;
 import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
+import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.application.application.ApplicationService;
+import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.intake.OutboxStore;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.channel.Button;
@@ -24,15 +24,14 @@ import ru.yandex.masterbot.domain.dialog.BriefDialog;
 import ru.yandex.masterbot.domain.dialog.DialogPhase;
 import ru.yandex.masterbot.domain.dialog.DialogResult;
 import ru.yandex.masterbot.domain.dialog.DialogState;
-import ru.yandex.masterbot.domain.dialog.MessengerCapabilities;
 import ru.yandex.masterbot.domain.dialog.SubmitApplication;
 import ru.yandex.masterbot.domain.requester.Requester;
 import ru.yandex.masterbot.port.ApplicationQuery;
+import ru.yandex.masterbot.port.MessengerCapabilities;
 
+@Slf4j
 @Service
 public class DialogServiceImpl implements DialogService {
-
-  private static final Logger log = LoggerFactory.getLogger(DialogServiceImpl.class);
 
   private static final Duration DRAFT_TTL = Duration.ofHours(72);
   private static final int APPLICATIONS_LIMIT = 5;
@@ -48,8 +47,10 @@ public class DialogServiceImpl implements DialogService {
   private final Clock clock;
   private final String managersChannel;
   private final String managersChatId;
+  private final ChannelRegistry channelRegistry;
 
   public DialogServiceImpl(
+      ChannelRegistry channelRegistry,
       DialogStateStore stateStore,
       BriefDialog briefDialog,
       ApplicationService applicationService,
@@ -67,6 +68,7 @@ public class DialogServiceImpl implements DialogService {
     this.clock = clock;
     this.managersChannel = managersChannel;
     this.managersChatId = managersChatId;
+    this.channelRegistry = channelRegistry;
   }
 
   @Override
@@ -372,10 +374,7 @@ public class DialogServiceImpl implements DialogService {
     return "v" + state.draftVersion();
   }
 
-  private static MessengerCapabilities capabilities(Channel channel) {
-    return switch (channel) {
-      case TELEGRAM -> new MessengerCapabilities(4096, true);
-      case YANDEX360 -> new MessengerCapabilities(6000, true);
-    };
+  private MessengerCapabilities capabilities(Channel channel) {
+    return channelRegistry.capabilities(channel);
   }
 }

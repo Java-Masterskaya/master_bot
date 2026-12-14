@@ -1,4 +1,4 @@
-package ru.yandex.masterbot;
+package ru.yandex.masterbot.test;
 
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;

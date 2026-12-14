@@ -13,6 +13,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.MapPropertySource;
+import ru.yandex.masterbot.adapter.telegram.TelegramChannelAdapter;
 import ru.yandex.masterbot.adapter.telegram.TelegramUpdateSource;
 import ru.yandex.masterbot.adapter.telegram.client.TelegramClient;
 import ru.yandex.masterbot.adapter.telegram.inbound.TelegramUpdateProcessor;
@@ -23,18 +24,22 @@ import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.channel.IncomingEventProcessor;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.port.ButtonPayloadStore;
+import ru.yandex.masterbot.port.ChannelAdapter;
 import ru.yandex.masterbot.port.ChannelLock;
 import ru.yandex.masterbot.port.UpdateSource;
 
 class TelegramInboundConfigTest {
+
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
           .withUserConfiguration(
               PropertiesConfiguration.class,
               TelegramInboundConfig.class,
               TelegramUpdateSource.class,
+              TelegramChannelAdapter.class,
               PollingConfiguration.class,
-              ChannelRegistry.class)
+              ChannelRegistry.class,
+              MessengerConfiguration.class)
           .withBean(ChannelCursorStore.class, () -> mock(ChannelCursorStore.class))
           .withBean(IncomingEventProcessor.class, () -> mock(IncomingEventProcessor.class))
           .withBean(ChannelLock.class, () -> mock(ChannelLock.class))
@@ -63,23 +68,44 @@ class TelegramInboundConfigTest {
   @CsvSource({"false,polling,false,false", "true,polling,true,true", "true,webhook,true,false"})
   void registersOnlyEnabledStrategies(
       boolean enabled, String mode, boolean processor, boolean source) {
+
     runner
         .withPropertyValues(
             "app.channels.telegram.enabled=" + enabled, "app.channels.telegram.mode=" + mode)
         .run(context -> {
           assertThat(context).hasNotFailed();
+
           assertThat(context.containsBean("telegramUpdateProcessor")).isEqualTo(processor);
+
           assertThat(context.containsBean("telegramUpdateSource")).isEqualTo(source);
+
           assertThat(context.getBeansOfType(UpdateSource.class)).hasSize(source ? 1 : 0);
+
           assertThat(context.getBeansOfType(ChannelPollingLifecycle.class)).hasSize(source ? 1 : 0);
+
           assertThat(context.getBean(ChannelRegistry.class).contains(Channel.TELEGRAM))
-              .isEqualTo(source);
+              .isEqualTo(enabled);
+
+          if (enabled) {
+            ChannelAdapter adapter =
+                context.getBean(ChannelRegistry.class).getRequired(Channel.TELEGRAM);
+
+            assertThat(adapter.channel()).isEqualTo(Channel.TELEGRAM);
+
+            if (source) {
+              assertThat(adapter.updateSource())
+                  .isSameAs(context.getBean(TelegramUpdateSource.class));
+            } else {
+              assertThat(adapter.updateSource()).isNull();
+            }
+          }
         });
   }
 
   @ParameterizedTest
   @MethodSource("modes")
   void interpretsModeConsistentlyWithAppProperties(String value, AppProperties.Mode expected) {
+
     runner
         .withPropertyValues("app.channels.telegram.enabled=true")
         .withInitializer(context -> {
@@ -93,14 +119,23 @@ class TelegramInboundConfigTest {
         })
         .run(context -> {
           assertThat(context).hasNotFailed().hasSingleBean(TelegramUpdateProcessor.class);
+
           assertThat(context.getBean(AppProperties.class).channels().telegram().mode())
               .isEqualTo(expected);
-          assertThat(context.getBeansOfType(TelegramUpdateSource.class))
-              .hasSize(expected == AppProperties.Mode.POLLING ? 1 : 0);
+
+          boolean polling = expected == AppProperties.Mode.POLLING;
+
+          assertThat(context.getBeansOfType(TelegramUpdateSource.class)).hasSize(polling ? 1 : 0);
+
           assertThat(context.getBeansOfType(ChannelPollingLifecycle.class))
-              .hasSize(expected == AppProperties.Mode.POLLING ? 1 : 0);
-          assertThat(context.getBean(ChannelRegistry.class).contains(Channel.TELEGRAM))
-              .isEqualTo(expected == AppProperties.Mode.POLLING);
+              .hasSize(polling ? 1 : 0);
+
+          assertThat(context.getBean(ChannelRegistry.class).contains(Channel.TELEGRAM)).isTrue();
+
+          ChannelAdapter adapter =
+              context.getBean(ChannelRegistry.class).getRequired(Channel.TELEGRAM);
+
+          assertThat(adapter.updateSource() != null).isEqualTo(polling);
         });
   }
 
