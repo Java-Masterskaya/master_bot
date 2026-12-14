@@ -93,6 +93,9 @@ app:
       base-url: ${TELEGRAM_URL:https://api.telegram.org}
       token: ${TELEGRAM_TOKEN:}
       mode: ${TELEGRAM_MODE:polling}
+      webhook:
+        url: ${TELEGRAM_WEBHOOK_URL:}
+        secret-token: ${TELEGRAM_WEBHOOK_SECRET:}
     yandex360:
       enabled: ${YANDEX360_ENABLED:false}
       base-url: ${YANDEX360_URL:https://botapi.messenger.yandex.net/bot/v1}

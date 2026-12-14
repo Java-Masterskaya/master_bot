@@ -4,8 +4,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.boot.web.servlet.FilterRegistrationBean;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.annotation.Order;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ProblemDetail;
@@ -15,9 +17,31 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import ru.yandex.masterbot.adapter.telegram.webhook.TelegramWebhookController;
+import ru.yandex.masterbot.adapter.telegram.webhook.TelegramWebhookSecretFilter;
 
 @Configuration
 public class SecurityConfig {
+
+  // 0. Telegram webhook — только свой секрет, до общей admin-цепочки
+  @Bean
+  @Order(0)
+  @Conditional(TelegramWebhookCondition.class)
+  public SecurityFilterChain telegramWebhookFilterChain(
+      HttpSecurity http, TelegramWebhookProperties properties) throws Exception {
+    http.securityMatcher(TelegramWebhookController.PATH)
+        .authorizeHttpRequests(auth ->
+            auth.requestMatchers(HttpMethod.POST, TelegramWebhookController.PATH)
+                .permitAll()
+                .anyRequest()
+                .denyAll())
+        .csrf(AbstractHttpConfigurer::disable)
+        .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
+        .addFilterBefore(
+            new TelegramWebhookSecretFilter(properties.secretToken()),
+            UsernamePasswordAuthenticationFilter.class);
+    return http.build();
+  }
 
   // 1. Intake (лендинг) — только свой токен + rate limit + лимит тела
   @Bean

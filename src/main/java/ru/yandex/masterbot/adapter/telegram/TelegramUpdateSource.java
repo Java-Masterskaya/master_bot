@@ -24,6 +24,7 @@ public class TelegramUpdateSource implements UpdateSource {
 
   private final TelegramClient client;
   private final TelegramUpdateProcessor processor;
+  private boolean webhookDeleted;
 
   public TelegramUpdateSource(TelegramClient client, TelegramUpdateProcessor processor) {
     this.client = client;
@@ -43,6 +44,9 @@ public class TelegramUpdateSource implements UpdateSource {
    * Получает очередную пачку обновлений из Telegram и преобразует каждое обновление в единый формат
    * IncomingEvent.
    *
+   * <p>Перед первым getUpdates успешно удаляет webhook. При ошибке удаление повторяется следующим
+   * вызовом fetch через существующий backoff CH-02.
+   *
    * <p>Метод не сохраняет курсор. Он только возвращает nextCursor, а сохранением занимается
    * ChannelPollingLifecycle после успешной обработки всей пачки.
    *
@@ -56,6 +60,17 @@ public class TelegramUpdateSource implements UpdateSource {
     // Telegram принимает offset — ID первого обновления,
     // которое нужно получить. Для первого запроса offset не передаём.
     Long offset = parseCursor(cursor);
+
+    if (!webhookDeleted) {
+      try {
+        client.deleteWebhook();
+      } catch (RuntimeException exception) {
+        // Повтор выполнит CH-02;
+        // исходная ошибка намеренно не передается, она может содержать секретные данные
+        throw new IllegalStateException("Telegram webhook deletion failed");
+      }
+      webhookDeleted = true;
+    }
 
     List<TelegramUpdate> updates = client.getUpdates(offset);
 
