@@ -29,6 +29,12 @@ dependencies {
     implementation("org.springframework.boot:spring-boot-starter-data-jpa")
     runtimeOnly("org.postgresql:postgresql")
 
+    // Lombok
+    compileOnly("org.projectlombok:lombok:1.18.48")
+    annotationProcessor("org.projectlombok:lombok:1.18.48")
+    testCompileOnly("org.projectlombok:lombok:1.18.48")
+    testAnnotationProcessor("org.projectlombok:lombok:1.18.48")
+
     // Security
     implementation("org.springframework.boot:spring-boot-starter-security")
 
@@ -46,6 +52,12 @@ dependencies {
 
     // SpringDoc OpenAPI
     implementation("org.springdoc:springdoc-openapi-starter-webmvc-ui:2.9.1")
+
+    //Rate limiting
+    implementation("com.bucket4j:bucket4j_jdk17-core:8.22.0")
+
+    // NATS JetStream
+    implementation("io.nats:jnats:2.26.4")
 
     // Тестирование
     testImplementation(testFixtures(project(":")))

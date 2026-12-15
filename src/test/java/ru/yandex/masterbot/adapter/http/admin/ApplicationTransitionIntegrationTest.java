@@ -5,6 +5,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -13,9 +14,11 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.AbstractIntegrationTest;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.application.application.ApplicationService;
+import ru.yandex.masterbot.domain.brief.Brief;
+import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.requester.Requester;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @AutoConfigureMockMvc
 @Transactional
@@ -31,7 +34,15 @@ class ApplicationTransitionIntegrationTest extends AbstractIntegrationTest {
   void repeatReturnsCurrentStatusWithoutAnotherHistoryEntryOrNotification() throws Exception {
     var application =
         applications.create(
-            null,
+            new Brief(
+                Map.of(
+                    BriefField.PROJECT_NAME, "Sales CRM",
+                    BriefField.CUSTOMER_ORGANIZATION, "Example Sales",
+                    BriefField.PRODUCT_DESCRIPTION, "A CRM for tracking incoming sales requests.",
+                    BriefField.EXPECTED_RESULT_MVP, "Track and assign incoming requests.",
+                    BriefField.TECH_STACK_REQUIREMENTS, "Java and PostgreSQL",
+                    BriefField.DEADLINE_TEXT, "Three months",
+                    BriefField.CUSTOMER_CONTACT, "sales@example.org")),
             "TELEGRAM",
             new Requester("TELEGRAM", "requester", "requester-chat", "Requester"));
     for (String actor : new String[] {"first-manager", "second-manager"}) {

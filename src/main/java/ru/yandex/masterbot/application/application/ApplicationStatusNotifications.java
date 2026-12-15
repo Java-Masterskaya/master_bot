@@ -5,13 +5,13 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Set;
 import org.springframework.stereotype.Service;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.application.outbox.OutboxWriter;
 import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
 import ru.yandex.masterbot.domain.channel.Target;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 /** Ставит уведомления о смене статуса в очередь текущей транзакции. */
 @Service

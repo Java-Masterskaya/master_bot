@@ -8,19 +8,39 @@ import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 
 class AppPropertiesTest {
+
   private final ApplicationContextRunner runner =
       new ApplicationContextRunner()
           .withUserConfiguration(PropertiesConfiguration.class)
           .withPropertyValues(
+              // Database
               "app.db.url=jdbc:test",
               "app.db.username=user",
               "app.db.password=db-secret",
+
+              // Application tokens
               "app.admin.token=admin-secret",
               "app.intake.token=intake-secret",
+
+              // NATS
               "app.nats.url=nats://localhost:4222",
+
+              // Channels are disabled by default.
               "app.channels.telegram.enabled=false",
               "app.channels.yandex360.enabled=false",
+
+              // Polling
+              "app.polling.initial-backoff=1s",
+              "app.polling.max-backoff=30s",
+              "app.polling.idle-delay=250ms",
+              "app.polling.stop-timeout=10s",
+              "app.polling.backoff-jitter=0.2",
+
+              // Managers chat
               "app.managers-chat.channel=yandex360",
+              "app.managers-chat.chat-id=test-chat",
+
+              // Evaluation
               "app.evaluation.enabled=false");
 
   @Test
@@ -42,14 +62,20 @@ class AppPropertiesTest {
   void configuredSecretsAreMasked() {
     runner
         .withPropertyValues(
+            // Telegram enabled with complete configuration.
             "app.channels.telegram.enabled=true",
             "app.channels.telegram.token=telegram-secret",
             "app.channels.telegram.mode=polling",
             "app.channels.telegram.base-url=https://api.telegram.org",
+
+            // Yandex360 disabled, but its token must also be masked.
+            "app.channels.yandex360.enabled=false",
             "app.channels.yandex360.token=yandex-secret")
         .run(context -> {
           assertThat(context).hasNotFailed();
+
           String value = context.getBean(AppProperties.class).toString();
+
           assertThat(value)
               .doesNotContain(
                   "db-secret", "admin-secret", "intake-secret", "telegram-secret", "yandex-secret");

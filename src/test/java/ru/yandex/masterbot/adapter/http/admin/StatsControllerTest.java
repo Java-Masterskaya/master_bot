@@ -1,17 +1,23 @@
 package ru.yandex.masterbot.adapter.http.admin;
 
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import java.util.Map;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import ru.yandex.masterbot.config.SecurityConfig;
+import ru.yandex.masterbot.port.ApplicationStatsQuery;
 
 /** HTTP-тесты контроллера административной статистики. */
 @WebMvcTest(StatsController.class)
@@ -23,12 +29,21 @@ class StatsControllerTest {
   private static final String ADMIN_TOKEN = "admin-secret-token";
 
   @Autowired private MockMvc mockMvc;
+  @MockitoBean private ApplicationStatsQuery statsQuery;
 
   @Test
-  void getStatsReturnsNotImplemented() throws Exception {
+  void getStatsReturnsRequestedMetrics() throws Exception {
+    when(statsQuery.read(any()))
+        .thenReturn(
+            new ApplicationStatsQuery.Stats(Map.of("NEW", 2L), Map.of("LANDING", 2L), 1, 2, 3600L));
     mockMvc
         .perform(get("/api/v1/stats").header("Authorization", "Bearer " + ADMIN_TOKEN))
-        .andExpect(status().isNotImplemented());
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.applicationsByStatus.NEW").value(2))
+        .andExpect(jsonPath("$.applicationsBySource.LANDING").value(2))
+        .andExpect(jsonPath("$.applicationsLast7Days").value(1))
+        .andExpect(jsonPath("$.applicationsLast30Days").value(2))
+        .andExpect(jsonPath("$.medianTimeToDecisionSeconds").value(3600));
   }
 
   @Test

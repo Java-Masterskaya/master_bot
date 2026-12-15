@@ -2,13 +2,15 @@ package ru.yandex.masterbot.config;
 
 import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.web.client.RestClient;
 
-@Configuration
-public class RestClientConfiguration {
+@Configuration(proxyBeanMethods = false)
+@ConditionalOnProperty(prefix = "app.channels.yandex360", name = "enabled", havingValue = "true")
+public class YandexClientConfig {
 
   @Bean
   @Qualifier("yandexRestClient")

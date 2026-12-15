@@ -5,6 +5,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import org.jspecify.annotations.NonNull;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.http.HttpRequest;
 import org.springframework.http.HttpStatusCode;
 import org.springframework.http.MediaType;
@@ -18,6 +19,7 @@ import ru.yandex.masterbot.adapter.yandex360.exception.YandexApiException;
 import ru.yandex.masterbot.adapter.yandex360.exception.YandexErrorResponse;
 
 @Component
+@ConditionalOnProperty(prefix = "app.channels.yandex360", name = "enabled", havingValue = "true")
 public class YandexClient {
 
   private final RestClient client;

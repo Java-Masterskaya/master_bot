@@ -20,13 +20,14 @@ class DialogStateTest {
   @Test
   void keepsItsOwnImmutableCopyOfAnswers() {
     Map<BriefField, String> answers = new EnumMap<>(BriefField.class);
-    answers.put(BriefField.TITLE, "Отчёты");
+    answers.put(BriefField.PROJECT_NAME, "Отчёты");
 
-    DialogState state = new DialogState(BriefField.CUSTOMER, answers, 1, NOW, TARGET, false);
+    DialogState state =
+        new DialogState(BriefField.CUSTOMER_ORGANIZATION, answers, 1, NOW, TARGET, false);
 
     answers.clear();
 
-    assertEquals(Map.of(BriefField.TITLE, "Отчёты"), state.answers());
+    assertEquals(Map.of(BriefField.PROJECT_NAME, "Отчёты"), state.answers());
     assertThrows(UnsupportedOperationException.class, state.answers()::clear);
   }
 
@@ -34,7 +35,7 @@ class DialogStateTest {
   void rejectsNegativeDraftVersion() {
     assertThrows(
         IllegalArgumentException.class,
-        () -> new DialogState(BriefField.TITLE, Map.of(), -1, NOW, TARGET, false));
+        () -> new DialogState(BriefField.PROJECT_NAME, Map.of(), -1, NOW, TARGET, false));
   }
 
   @Test
@@ -44,14 +45,14 @@ class DialogStateTest {
 
     assertThrows(
         NullPointerException.class,
-        () -> new DialogState(BriefField.TITLE, null, 0, NOW, TARGET, false));
+        () -> new DialogState(BriefField.PROJECT_NAME, null, 0, NOW, TARGET, false));
 
     assertThrows(
         NullPointerException.class,
-        () -> new DialogState(BriefField.TITLE, Map.of(), 0, null, TARGET, false));
+        () -> new DialogState(BriefField.PROJECT_NAME, Map.of(), 0, null, TARGET, false));
 
     assertThrows(
         NullPointerException.class,
-        () -> new DialogState(BriefField.TITLE, Map.of(), 0, NOW, null, false));
+        () -> new DialogState(BriefField.PROJECT_NAME, Map.of(), 0, NOW, null, false));
   }
 }
