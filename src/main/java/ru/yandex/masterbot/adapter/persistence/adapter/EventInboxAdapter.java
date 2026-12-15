@@ -123,8 +123,20 @@ public class EventInboxAdapter implements EventInbox {
                     "Невозможно отметить необработанное событие: "
                         + "channel=%s, updateId=%s".formatted(channel, updateId)));
 
-    if (entity.getStatus().isTerminal()) {
+    EventStatus currentStatus = entity.getStatus();
+
+    // Не изменяем терминальные статусы и не перезаписываем время
+    // уже успешно обработанного события.
+    if (currentStatus.isTerminal()) {
       return;
+    }
+
+    // Обрабатывать можно только зарегистрированные, но ещё
+    // не завершённые события.
+    if (currentStatus != EventStatus.RECEIVED && currentStatus != EventStatus.PROCESSING) {
+      throw new IllegalStateException(
+          "Недопустимый статус события для завершения: "
+              + "channel=%s, updateId=%s, status=%s".formatted(channel, updateId, currentStatus));
     }
 
     entity.setStatus(EventStatus.PROCESSED);

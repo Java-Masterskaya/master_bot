@@ -7,17 +7,25 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import org.jspecify.annotations.NonNull;
 import ru.yandex.masterbot.domain.brief.Brief;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.IncomingEvent;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
 import ru.yandex.masterbot.domain.channel.Target;
+import ru.yandex.masterbot.port.MessengerCapabilities;
 
 /** Чистая логика диалога заполнения и подтверждения брифа. */
 public class BriefDialog {
 
-  private static final String GREETING = "Здравствуйте! Давайте заполним бриф проекта.";
+  private static final String GREETING =
+      """
+      Здравствуйте! Давайте заполним бриф проекта.
+
+          Ваши ответы будут обрабатываться автоматически,
+          в том числе с использованием технологий искусственного интеллекта.\
+      """;
   private static final String UNSUPPORTED_MESSAGE =
       "Пожалуйста, отправьте текстовый ответ. Файлы и стикеры пока не поддерживаются.";
   private static final String STALE_DRAFT_MESSAGE = "Черновик неактуален.";
@@ -27,9 +35,6 @@ public class BriefDialog {
   private static final String EDIT_ACTION = "edit";
   private static final String CANCEL_ACTION = "cancel";
   private static final String EDIT_FIELD_ACTION = "edit_field";
-
-  private static final MessengerCapabilities DEFAULT_CAPABILITIES =
-      new MessengerCapabilities(4096, true);
 
   public DialogResult start(Target target, Instant now) {
     Objects.requireNonNull(target, "адресат не должен быть null");
@@ -44,13 +49,28 @@ public class BriefDialog {
   }
 
   /**
-   * Совместимый вариант обработки с возможностями по умолчанию.
+   * Восстанавливает диалог после команды продолжения.
    *
-   * @deprecated Передавайте возможности мессенджера явно.
+   * <p>Повторно показывает текущий вопрос, сводку или выбор поля в зависимости от фазы диалога.
    */
-  @Deprecated(forRemoval = false)
-  public DialogResult handle(DialogState state, IncomingEvent event, Instant now) {
-    return handle(state, event, now, DEFAULT_CAPABILITIES);
+  public DialogResult resume(DialogState state, Instant now, MessengerCapabilities capabilities) {
+
+    Objects.requireNonNull(state, "состояние не должно быть null");
+    Objects.requireNonNull(now, "время не должно быть null");
+    Objects.requireNonNull(capabilities, "возможности мессенджера не должны быть null");
+
+    DialogState activeState = withActivity(state, now);
+
+    return switch (activeState.phase()) {
+      case ASKING, EDITING ->
+          new DialogResult(
+              activeState,
+              List.of(message(activeState.target(), activeState.currentField().question())));
+      case REVIEW -> buildSummary(activeState, capabilities);
+      case SELECTING_FIELD -> showFieldSelection(activeState, now, capabilities);
+      case SUBMITTED, CANCELLED ->
+          new DialogResult(activeState, List.of(message(activeState.target(), COMPLETED_MESSAGE)));
+    };
   }
 
   public DialogResult handle(
@@ -111,8 +131,7 @@ public class BriefDialog {
     long nextVersion = state.draftVersion() + 1;
 
     if (state.phase() == DialogPhase.EDITING) {
-      DialogState reviewState =
-          new DialogState(field, answers, nextVersion, now, state.target(), DialogPhase.REVIEW);
+      DialogState reviewState = createDialogState(state, now, field, answers, nextVersion);
       return buildSummary(reviewState, capabilities);
     }
 
@@ -120,8 +139,7 @@ public class BriefDialog {
     int nextIndex = field.ordinal() + 1;
 
     if (nextIndex == fields.length) {
-      DialogState reviewState =
-          new DialogState(field, answers, nextVersion, now, state.target(), DialogPhase.REVIEW);
+      DialogState reviewState = createDialogState(state, now, field, answers, nextVersion);
       return buildSummary(reviewState, capabilities);
     }
 
@@ -130,6 +148,15 @@ public class BriefDialog {
         new DialogState(nextField, answers, nextVersion, now, state.target(), DialogPhase.ASKING);
 
     return new DialogResult(nextState, List.of(message(state.target(), nextField.question())));
+  }
+
+  private static @NonNull DialogState createDialogState(
+      DialogState state,
+      Instant now,
+      BriefField field,
+      Map<BriefField, String> answers,
+      long nextVersion) {
+    return new DialogState(field, answers, nextVersion, now, state.target(), DialogPhase.REVIEW);
   }
 
   private DialogResult handleReviewText(

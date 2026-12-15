@@ -4,13 +4,14 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
 import java.util.UUID;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.port.ApplicationStatsQuery;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @Transactional
 @TestPropertySource(properties = "spring.datasource.hikari.pool-name=application-stats-test")
@@ -18,6 +19,11 @@ class ApplicationStatsIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private JdbcTemplate jdbc;
   @Autowired private ApplicationStatsQuery statsQuery;
+
+  @BeforeEach
+  void clearApplications() {
+    jdbc.update("DELETE FROM applications");
+  }
 
   @Test
   void aggregatesCountsWindowsAndFirstDecisionAcrossApplications() {

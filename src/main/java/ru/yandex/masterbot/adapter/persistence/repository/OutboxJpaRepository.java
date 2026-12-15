@@ -11,13 +11,18 @@ public interface OutboxJpaRepository extends JpaRepository<OutboxEntity, UUID> {
 
   boolean existsByIdempotencyKey(String idempotencyKey);
 
-  /** Атомарно добавляет запись. Если idempotency_key уже существует, ничего не делает. */
+  /** Атомарно добавляет запись с кнопками. Повторный ключ не создаёт дубликат. */
   @Modifying
   @Query(
       value =
           """
-          INSERT INTO outbox (id, event_type, channel, recipient, text, idempotency_key)
-          VALUES (:id, :eventType, :channel, :recipient, :text, :idempotencyKey)
+          INSERT INTO outbox (
+              id, event_type, channel, recipient, text, buttons, idempotency_key
+          )
+          VALUES (
+              :id, :eventType, :channel, :recipient, :text,
+              CAST(:buttonsJson AS jsonb), :idempotencyKey
+          )
           ON CONFLICT (idempotency_key) DO NOTHING
           """,
       nativeQuery = true)
@@ -27,5 +32,6 @@ public interface OutboxJpaRepository extends JpaRepository<OutboxEntity, UUID> {
       @Param("channel") String channel,
       @Param("recipient") String recipient,
       @Param("text") String text,
+      @Param("buttonsJson") String buttonsJson,
       @Param("idempotencyKey") String idempotencyKey);
 }

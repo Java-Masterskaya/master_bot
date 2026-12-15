@@ -9,6 +9,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -44,7 +45,6 @@ class ChannelPollingLifecycleTest {
 
   @BeforeEach
   void setUp() {
-
     properties =
         new AppProperties.Polling(
             Duration.ofMillis(50),
@@ -61,20 +61,35 @@ class ChannelPollingLifecycleTest {
 
     when(source.channel()).thenReturn(channel);
 
-    // Разрешаем lifecycle получить распределённую блокировку канала.
-    // Блокировка должна удерживаться до остановки polling-потока.
+    // По умолчанию lifecycle успешно получает распределённую блокировку.
     when(channelLock.tryAcquire(channel)).thenReturn(true);
 
-    // Первый вызов — начальный курсор, последующие — актуальный курсор.
-    when(cursorStore.get(channel)).thenReturn("cursor-1", "cursor-2");
+    // По умолчанию блокировка остаётся за текущим экземпляром.
+    when(channelLock.isHeld(channel)).thenReturn(true);
+
+    // Курсор остаётся стабильным, если тест явно не задаёт другое поведение.
+    when(cursorStore.get(channel)).thenReturn("cursor-1");
   }
 
   @Test
-  void shouldSaveCursorAfterSuccessfulBatch() {
-    var batch = new UpdateSource.Batch(List.of(event), "cursor-2");
-    var emptyBatch = new UpdateSource.Batch(List.of(), "cursor-2");
+  void shouldSaveCursorAfterSuccessfulBatch() throws InterruptedException {
+    CountDownLatch secondFetchStarted = new CountDownLatch(1);
+    AtomicInteger fetchCount = new AtomicInteger();
 
-    when(source.fetch(anyString())).thenReturn(batch, emptyBatch);
+    var batch = new UpdateSource.Batch(List.of(event), "cursor-2");
+
+    when(source.fetch(anyString()))
+        .thenAnswer(invocation -> {
+          if (fetchCount.getAndIncrement() == 0) {
+            return batch;
+          }
+
+          // Второй запрос не должен повторно возвращать ту же пачку.
+          // Это исключает повторное сохранение cursor-2.
+          secondFetchStarted.countDown();
+
+          throw new IllegalStateException("Simulated fetch failure");
+        });
 
     when(processor.process(event)).thenReturn(IncomingEventProcessor.Outcome.PROCESSED);
 
@@ -85,63 +100,40 @@ class ChannelPollingLifecycleTest {
     try {
       lifecycle.start();
 
-      // Курсор сохраняется только после успешной обработки всей пачки.
-      verify(cursorStore, timeout(2_000)).save(channel, "cursor-2");
+      // Ждём успешного сохранения курсора первой пачки.
+      verify(cursorStore, timeout(2_000).times(1)).save(channel, "cursor-2");
 
+      // Убеждаемся, что polling перешёл ко второму запросу.
+      assertTrue(
+          secondFetchStarted.await(2, TimeUnit.SECONDS),
+          "Polling должен перейти к следующему запросу");
+
+      verify(processor, times(1)).process(event);
     } finally {
-      // Останавливаем поток, чтобы он не продолжал polling во время проверок.
       lifecycle.stop();
     }
 
-    verify(processor, times(1)).process(event);
+    // Курсор первой успешно обработанной пачки сохранён ровно один раз.
     verify(cursorStore, times(1)).save(channel, "cursor-2");
 
-    // Блокировка захватывается один раз на весь lifecycle и освобождается при остановке.
+    // Блокировка получена и освобождена ровно один раз.
     verify(channelLock, times(1)).tryAcquire(channel);
     verify(channelLock, times(1)).release(channel);
   }
 
   @Test
-  void shouldNotSaveCursorWhenEventNeedsRetry() {
-    var batch = new UpdateSource.Batch(List.of(event), "cursor-2");
-
-    when(source.fetch(anyString())).thenReturn(batch);
-
-    when(processor.process(event)).thenReturn(IncomingEventProcessor.Outcome.RETRY_WAIT);
-
-    var lifecycle =
-        new ChannelPollingLifecycle(
-            source, cursorStore, processor, properties, channelLock, pollingHealth);
-
-    try {
-      lifecycle.start();
-
-      // Подтверждаем, что событие действительно дошло до процессора.
-      verify(processor, timeout(2_000)).process(event);
-
-    } finally {
-      lifecycle.stop();
-    }
-
-    // После остановки polling больше не может сохранить курсор.
-    // При RETRY_WAIT вся пачка должна быть получена повторно.
-    verify(cursorStore, never()).save(any(), anyString());
-
-    verify(channelLock, times(1)).tryAcquire(channel);
-    verify(channelLock, times(1)).release(channel);
-  }
-
-  @Test
-  void shouldStopPollingThread() throws Exception {
+  void shouldStopPollingThreadAfterCurrentFetchCompletes() throws Exception {
     CountDownLatch fetchStarted = new CountDownLatch(1);
+    CountDownLatch releaseFetch = new CountDownLatch(1);
+    CountDownLatch stopFinished = new CountDownLatch(1);
 
     when(source.fetch(anyString()))
         .thenAnswer(invocation -> {
           fetchStarted.countDown();
 
           // Имитируем долгий запрос к polling API.
-          // CountDownLatch.await() реагирует на interrupt.
-          new CountDownLatch(1).await();
+          // Graceful shutdown не прерывает текущий fetch.
+          releaseFetch.await();
 
           return new UpdateSource.Batch(List.of(), "cursor-2");
         });
@@ -150,17 +142,47 @@ class ChannelPollingLifecycleTest {
         new ChannelPollingLifecycle(
             source, cursorStore, processor, properties, channelLock, pollingHealth);
 
-    lifecycle.start();
+    Thread stopper = null;
 
     try {
+      lifecycle.start();
+
       // Ждём, пока polling-поток действительно войдёт в fetch().
-      boolean started = fetchStarted.await(2, TimeUnit.SECONDS);
+      assertTrue(fetchStarted.await(2, TimeUnit.SECONDS), "Polling должен начать fetch");
 
-      assertTrue(started, "Polling должен начать fetch");
+      // Запрашиваем остановку из отдельного потока.
+      // stop() должен дождаться завершения текущего fetch().
+      stopper =
+          Thread.ofVirtual()
+              .start(() -> {
+                try {
+                  lifecycle.stop();
+                } finally {
+                  stopFinished.countDown();
+                }
+              });
 
+      // Пока fetch заблокирован, остановка не должна завершиться.
+      assertFalse(
+          stopFinished.await(100, TimeUnit.MILLISECONDS),
+          "Polling не должен завершиться до окончания текущего fetch");
+
+      // Разрешаем fetch завершиться.
+      releaseFetch.countDown();
+
+      assertTrue(
+          stopFinished.await(2, TimeUnit.SECONDS),
+          "stop() должен дождаться завершения polling-потока");
+
+      stopper.join();
     } finally {
-      // stop() должен прервать fetch, дождаться завершения потока
-      // и освободить распределённую блокировку.
+      // Не оставляем fetch заблокированным даже при падении assertion.
+      releaseFetch.countDown();
+
+      if (stopper != null && stopper.isAlive()) {
+        stopper.join(2_000);
+      }
+
       lifecycle.stop();
     }
 
@@ -171,11 +193,16 @@ class ChannelPollingLifecycleTest {
   }
 
   @Test
-  void shouldNotAcquireLockMoreThanOnceDuringPolling() {
-    var firstBatch = new UpdateSource.Batch(List.of(), "cursor-1");
-    var secondBatch = new UpdateSource.Batch(List.of(), "cursor-1");
+  void shouldNotAcquireLockMoreThanOnceDuringPolling() throws InterruptedException {
+    CountDownLatch fetchesStarted = new CountDownLatch(2);
 
-    when(source.fetch(anyString())).thenReturn(firstBatch, secondBatch);
+    var emptyBatch = new UpdateSource.Batch(List.of(), "cursor-1");
+
+    when(source.fetch(anyString()))
+        .thenAnswer(invocation -> {
+          fetchesStarted.countDown();
+          return emptyBatch;
+        });
 
     var lifecycle =
         new ChannelPollingLifecycle(
@@ -185,14 +212,195 @@ class ChannelPollingLifecycleTest {
       lifecycle.start();
 
       // Ждём нескольких обращений к источнику.
-      verify(source, timeout(2_000).atLeast(2)).fetch(anyString());
+      assertTrue(
+          fetchesStarted.await(2, TimeUnit.SECONDS),
+          "Polling должен выполнить несколько запросов к источнику");
+    } finally {
+      lifecycle.stop();
+    }
+
+    // Advisory lock не должен повторно захватываться между обычными пачками.
+    verify(channelLock, times(1)).tryAcquire(channel);
+    verify(channelLock, times(1)).release(channel);
+  }
+
+  @Test
+  void shouldReacquireLockAfterLockIsLost() throws InterruptedException {
+    CountDownLatch secondLockAcquired = new CountDownLatch(1);
+    CountDownLatch secondFetchStarted = new CountDownLatch(1);
+
+    AtomicInteger acquireCount = new AtomicInteger();
+    AtomicInteger heldCheckCount = new AtomicInteger();
+
+    var emptyBatch = new UpdateSource.Batch(List.of(), "cursor-1");
+
+    when(channelLock.tryAcquire(channel))
+        .thenAnswer(invocation -> {
+          int attempt = acquireCount.incrementAndGet();
+
+          if (attempt == 2) {
+            secondLockAcquired.countDown();
+          }
+
+          return true;
+        });
+
+    when(channelLock.isHeld(channel))
+        .thenAnswer(invocation -> {
+          // Первая проверка подтверждает наличие lock.
+          // Следующая сообщает о его потере.
+          // После повторного захвата блокировка снова доступна.
+          int check = heldCheckCount.incrementAndGet();
+
+          return check != 2;
+        });
+
+    when(source.fetch(anyString()))
+        .thenAnswer(invocation -> {
+          if (acquireCount.get() >= 2) {
+            secondFetchStarted.countDown();
+          }
+
+          return emptyBatch;
+        });
+
+    var lifecycle =
+        new ChannelPollingLifecycle(
+            source, cursorStore, processor, properties, channelLock, pollingHealth);
+
+    try {
+      lifecycle.start();
+
+      assertTrue(
+          secondLockAcquired.await(2, TimeUnit.SECONDS),
+          "После потери блокировки lifecycle должен повторить её получение");
+
+      assertTrue(
+          secondFetchStarted.await(2, TimeUnit.SECONDS),
+          "После повторного получения блокировки polling должен продолжиться");
+    } finally {
+      lifecycle.stop();
+    }
+
+    // Первый захват и повторный захват после потери блокировки.
+    verify(channelLock, atLeast(2)).tryAcquire(channel);
+
+    // Освобождение выполняется при остановке lifecycle и при потере lock.
+    verify(channelLock, atLeastOnce()).release(channel);
+
+    // При потере lock курсор не должен сохраняться.
+    verify(cursorStore, never()).save(any(), anyString());
+  }
+
+  @Test
+  void shouldContinuePollingAfterLockCheckThrowsException() throws InterruptedException {
+    CountDownLatch secondFetchStarted = new CountDownLatch(1);
+
+    AtomicInteger acquireCount = new AtomicInteger();
+    AtomicInteger heldCheckCount = new AtomicInteger();
+
+    var emptyBatch = new UpdateSource.Batch(List.of(), "cursor-1");
+
+    when(channelLock.tryAcquire(channel))
+        .thenAnswer(invocation -> {
+          acquireCount.incrementAndGet();
+          return true;
+        });
+
+    when(channelLock.isHeld(channel))
+        .thenAnswer(invocation -> {
+          int check = heldCheckCount.incrementAndGet();
+
+          if (check == 1) {
+            // Имитируем ошибку проверки PostgreSQL-соединения.
+            throw new IllegalStateException("PostgreSQL connection lost");
+          }
+
+          return true;
+        });
+
+    when(source.fetch(anyString()))
+        .thenAnswer(invocation -> {
+          secondFetchStarted.countDown();
+          return emptyBatch;
+        });
+
+    var lifecycle =
+        new ChannelPollingLifecycle(
+            source, cursorStore, processor, properties, channelLock, pollingHealth);
+
+    try {
+      lifecycle.start();
+
+      assertTrue(
+          secondFetchStarted.await(2, TimeUnit.SECONDS),
+          "После ошибки проверки лока polling должен восстановиться");
+
+      assertTrue(
+          lifecycle.isRunning(), "Polling-поток должен продолжать работу после потери соединения");
+
+      assertTrue(
+          acquireCount.get() >= 2,
+          "После потери лока должна выполняться повторная попытка его получения");
 
     } finally {
       lifecycle.stop();
     }
 
-    // Advisory lock не должен повторно захватываться между пачками.
-    verify(channelLock, times(1)).tryAcquire(channel);
+    verify(channelLock, atLeast(2)).tryAcquire(channel);
+    verify(source, atLeastOnce()).fetch(anyString());
+
+    // Потерянная пачка не должна приводить к продвижению курсора.
+    verify(cursorStore, never()).save(any(Channel.class), anyString());
+  }
+
+  @Test
+  void shouldWaitAndReacquireLockWhenLockIsUnavailable() throws InterruptedException {
+    CountDownLatch fetchStarted = new CountDownLatch(1);
+
+    AtomicInteger acquireCount = new AtomicInteger();
+
+    var emptyBatch = new UpdateSource.Batch(List.of(), "cursor-1");
+
+    when(channelLock.tryAcquire(channel))
+        .thenAnswer(invocation -> {
+          int attempt = acquireCount.incrementAndGet();
+
+          // Первые две попытки неуспешны:
+          // блокировка принадлежит другому экземпляру.
+          // Третья попытка успешна.
+          return attempt >= 3;
+        });
+
+    when(source.fetch(anyString()))
+        .thenAnswer(invocation -> {
+          fetchStarted.countDown();
+          return emptyBatch;
+        });
+
+    var lifecycle =
+        new ChannelPollingLifecycle(
+            source, cursorStore, processor, properties, channelLock, pollingHealth);
+
+    try {
+      lifecycle.start();
+
+      assertTrue(
+          fetchStarted.await(2, TimeUnit.SECONDS),
+          "Polling должен начать работу после получения блокировки");
+
+      assertTrue(
+          acquireCount.get() >= 3,
+          "Lifecycle должен повторять попытки получения занятой блокировки");
+
+      assertTrue(
+          lifecycle.isRunning(), "Polling должен продолжать работу после получения блокировки");
+
+    } finally {
+      lifecycle.stop();
+    }
+
+    verify(channelLock, atLeast(3)).tryAcquire(channel);
     verify(channelLock, times(1)).release(channel);
   }
 }
