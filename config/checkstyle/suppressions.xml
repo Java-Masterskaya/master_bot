@@ -7,4 +7,5 @@
     <suppress checks="MissingJavadoc.*" files=".*"/>
     <suppress checks="JavadocParagraph" files=".*"/>
     <suppress checks="FileTabCharacter" files=".*"/>
+    <suppress checks="AvoidStarImport" files=".*\.java"/>
 </suppressions>

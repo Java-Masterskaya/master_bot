@@ -19,7 +19,9 @@ import ru.yandex.masterbot.adapter.http.admin.ApplicationController;
 import ru.yandex.masterbot.adapter.http.admin.StatsController;
 import ru.yandex.masterbot.adapter.http.intake.IntakeApplicationMapper;
 import ru.yandex.masterbot.adapter.http.intake.IntakeController;
+import ru.yandex.masterbot.application.admin.ApplicationListService;
 import ru.yandex.masterbot.application.intake.IntakeApplicationService;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 import ru.yandex.masterbot.port.ApplicationStatsQuery;
 
 @WebMvcTest(
@@ -46,9 +48,11 @@ class SecurityRoutingTest {
   static final String INTAKE_TOKEN = "intake-secret-token";
 
   @Autowired MockMvc mockMvc;
+  @MockitoBean private ApplicationDetailsQuery applicationDetails;
   @MockitoBean private ApplicationStatsQuery statsQuery;
 
   @MockitoBean IntakeApplicationService intakeApplicationService;
+  @MockitoBean ApplicationListService applicationListService;
 
   /*
   Моки фильтров: контекст поднимается, но аутентификацию они не ставят.

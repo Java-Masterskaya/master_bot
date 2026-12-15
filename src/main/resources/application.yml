@@ -81,6 +81,12 @@ app:
     consumer:
       name: results
       filter-subject: eval.results.v1
+  polling:
+    initial-backoff: 1s
+    max-backoff: 30s
+    idle-delay: 250ms
+    stop-timeout: 10s
+    backoff-jitter: 0.2
   channels:
     telegram:
       enabled: ${TELEGRAM_ENABLED:false}
