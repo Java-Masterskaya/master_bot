@@ -21,6 +21,7 @@ import ru.yandex.masterbot.adapter.http.admin.StatsController;
 import ru.yandex.masterbot.adapter.http.intake.IntakeApplicationMapper;
 import ru.yandex.masterbot.adapter.http.intake.IntakeController;
 import ru.yandex.masterbot.application.admin.ApplicationListService;
+import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.application.intake.IntakeApplicationService;
 import ru.yandex.masterbot.port.ApplicationDetailsQuery;
@@ -51,6 +52,7 @@ class SecurityRoutingTest {
 
   @Autowired MockMvc mockMvc;
 
+  @MockitoBean private ApplicationService applicationService;
   @MockitoBean private ApplicationDetailsQuery applicationDetails;
   @MockitoBean private ApplicationStatsQuery statsQuery;
 
