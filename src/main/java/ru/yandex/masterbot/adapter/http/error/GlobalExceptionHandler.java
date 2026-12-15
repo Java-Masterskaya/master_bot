@@ -5,9 +5,13 @@ import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import ru.yandex.masterbot.application.admin.InvalidApplicationListRequestException;
+import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
+import ru.yandex.masterbot.config.PayloadTooLargeException;
 
 /** Общая обработка ошибок HTTP API. */
 @RestControllerAdvice
@@ -34,6 +38,56 @@ public class GlobalExceptionHandler {
             HttpStatus.UNPROCESSABLE_ENTITY, "Переданные данные не прошли проверку");
     problem.setTitle("Validation failed");
     problem.setProperty("fieldErrors", fieldErrors);
+
+    return ResponseEntity.unprocessableEntity().body(problem);
+  }
+
+  @ExceptionHandler(IdempotencyConflictException.class)
+  public ResponseEntity<ProblemDetail> handleIdempotencyConflict(IdempotencyConflictException e) {
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(
+            HttpStatus.UNPROCESSABLE_ENTITY,
+            "Idempotency-Key уже использован с другим телом запроса");
+    problem.setTitle("Idempotency conflict");
+    problem.setProperty("idempotencyKey", e.getKey());
+    return ResponseEntity.unprocessableEntity().body(problem);
+  }
+
+  @ExceptionHandler(PayloadTooLargeException.class)
+  public ResponseEntity<ProblemDetail> handlePayloadTooLarge(PayloadTooLargeException e) {
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, e.getMessage());
+    problem.setTitle("Payload too large");
+    return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(problem);
+  }
+
+  @ExceptionHandler(HttpMessageNotReadableException.class)
+  public ResponseEntity<ProblemDetail> handleNotReadable(HttpMessageNotReadableException e) {
+    Throwable cause = e.getCause();
+    while (cause != null) {
+      if (cause instanceof PayloadTooLargeException ptle) {
+        ProblemDetail problem =
+            ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, ptle.getMessage());
+        problem.setTitle("Payload too large");
+        return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(problem);
+      }
+      cause = cause.getCause();
+    }
+
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Некорректное тело запроса");
+    problem.setTitle("Malformed request");
+    return ResponseEntity.badRequest().body(problem);
+  }
+
+  @ExceptionHandler(InvalidApplicationListRequestException.class)
+  public ResponseEntity<ProblemDetail> handleInvalidApplicationListRequest(
+      InvalidApplicationListRequestException exception) {
+
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage());
+
+    problem.setTitle("Invalid application list request");
 
     return ResponseEntity.unprocessableEntity().body(problem);
   }

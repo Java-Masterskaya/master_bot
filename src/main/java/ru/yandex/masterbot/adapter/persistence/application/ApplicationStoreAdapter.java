@@ -4,6 +4,7 @@ import jakarta.persistence.EntityNotFoundException;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.UUID;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
@@ -12,11 +13,11 @@ import ru.yandex.masterbot.adapter.persistence.entity.StatusHistoryEntity;
 import ru.yandex.masterbot.adapter.persistence.mapper.ApplicationMapper;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.StatusHistoryJpaRepository;
-import ru.yandex.masterbot.application.Brief;
-import ru.yandex.masterbot.application.Requester;
 import ru.yandex.masterbot.application.application.ApplicationStore;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.ApplicationStatus;
+import ru.yandex.masterbot.domain.brief.Brief;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 @Repository
 public class ApplicationStoreAdapter implements ApplicationStore {
@@ -44,6 +45,26 @@ public class ApplicationStoreAdapter implements ApplicationStore {
     ApplicationEntity savedEntity = applicationRepository.saveAndFlush(entity);
 
     return mapper.toDomain(savedEntity, List.of());
+  }
+
+  @Override
+  @Transactional
+  public Application create(
+      Brief brief, String source, Requester requester, Map<String, Object> rawPayload) {
+    ApplicationEntity entity =
+        ApplicationEntity.create(
+            UUID.randomUUID(), source, brief, requester, rawPayload, Instant.now());
+    return mapper.toDomain(applicationRepository.saveAndFlush(entity), List.of());
+  }
+
+  @Override
+  @Transactional(readOnly = true)
+  public Optional<Application> findById(UUID id) {
+    return applicationRepository
+        .findById(id)
+        .map(e ->
+            mapper.toDomain(
+                e, historyRepository.findByApplicationIdInOrderByCreatedAtAsc(List.of(id))));
   }
 
   @Override

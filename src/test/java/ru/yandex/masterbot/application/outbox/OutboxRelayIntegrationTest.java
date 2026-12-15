@@ -19,7 +19,6 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.AbstractIntegrationTest;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
@@ -27,6 +26,7 @@ import ru.yandex.masterbot.domain.channel.Target;
 import ru.yandex.masterbot.port.MessengerSendException;
 import ru.yandex.masterbot.port.MessengerSender;
 import ru.yandex.masterbot.port.SendFailureKind;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @Transactional
 @Import(OutboxRelayIntegrationTest.Handlers.class)
