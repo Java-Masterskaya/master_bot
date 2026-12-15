@@ -12,7 +12,7 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
-import ru.yandex.masterbot.AbstractIntegrationTest;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @AutoConfigureMockMvc
 @Transactional
