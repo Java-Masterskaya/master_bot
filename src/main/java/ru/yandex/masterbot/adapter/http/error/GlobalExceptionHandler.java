@@ -9,6 +9,7 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import ru.yandex.masterbot.application.admin.InvalidApplicationListRequestException;
 import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
 import ru.yandex.masterbot.config.PayloadTooLargeException;
 
@@ -77,5 +78,17 @@ public class GlobalExceptionHandler {
         ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Некорректное тело запроса");
     problem.setTitle("Malformed request");
     return ResponseEntity.badRequest().body(problem);
+  }
+
+  @ExceptionHandler(InvalidApplicationListRequestException.class)
+  public ResponseEntity<ProblemDetail> handleInvalidApplicationListRequest(
+      InvalidApplicationListRequestException exception) {
+
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage());
+
+    problem.setTitle("Invalid application list request");
+
+    return ResponseEntity.unprocessableEntity().body(problem);
   }
 }

@@ -3,9 +3,11 @@ package ru.yandex.masterbot.config;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
+import java.time.Duration;
 import java.util.List;
 import org.jspecify.annotations.NonNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.context.properties.bind.DefaultValue;
 import org.springframework.validation.annotation.Validated;
 
 /** Типизированные настройки сервиса, загружаемые из конфигурации приложения. */
@@ -17,6 +19,7 @@ public record AppProperties(
     @Valid @NotNull Token intake,
     @Valid @NotNull Nats nats,
     @Valid @NotNull Channels channels,
+    @Valid @NotNull Polling polling,
     @Valid @NotNull ManagersChat managersChat,
     @Valid @NotNull Evaluation evaluation) {
 
@@ -77,7 +80,8 @@ public record AppProperties(
   }
 
   /** Общие настройки подключения к мессенджеру. */
-  public record Channel(boolean enabled, String baseUrl, String token, Mode mode) {
+  public record Channel(
+      boolean enabled, String baseUrl, String token, @DefaultValue("POLLING") Mode mode) {
     @Override
     public @NonNull String toString() {
       return "Channel[enabled="
@@ -98,7 +102,38 @@ public record AppProperties(
     WEBHOOK
   }
 
-  /** Настройки чата для взаимодействия с менеджерами. */
+  /** Настройки общего polling-механизма. */
+  public record Polling(
+      Duration initialBackoff,
+      Duration maxBackoff,
+      Duration idleDelay,
+      Duration stopTimeout,
+      double backoffJitter) {
+
+    public Polling {
+      if (initialBackoff == null || initialBackoff.isNegative() || initialBackoff.isZero()) {
+        throw new IllegalArgumentException("initialBackoff must be positive");
+      }
+
+      if (maxBackoff == null || maxBackoff.compareTo(initialBackoff) < 0) {
+        throw new IllegalArgumentException(
+            "maxBackoff must be greater than or equal to initialBackoff");
+      }
+
+      if (idleDelay == null || idleDelay.isNegative() || idleDelay.isZero()) {
+        throw new IllegalArgumentException("idleDelay must be positive");
+      }
+
+      if (stopTimeout == null || stopTimeout.isNegative() || stopTimeout.isZero()) {
+        throw new IllegalArgumentException("stopTimeout must be positive");
+      }
+
+      if (!Double.isFinite(backoffJitter) || backoffJitter < 0.0 || backoffJitter > 1.0) {
+        throw new IllegalArgumentException("backoffJitter must be between 0 and 1");
+      }
+    }
+  }
+
   public record ManagersChat(String channel, String chatId) {}
 
   /** Настройки модуля оценки. */

@@ -68,6 +68,7 @@ class JetStreamInitializerTest {
             new AppProperties.Nats.Consumer("results", "eval.results.v1")),
         null,
         null,
+        null,
         null);
   }
 }
