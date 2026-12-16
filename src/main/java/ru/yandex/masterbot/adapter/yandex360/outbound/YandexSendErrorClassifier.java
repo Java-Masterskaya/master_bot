@@ -19,9 +19,18 @@ public class YandexSendErrorClassifier implements SendErrorClassifier {
     Objects.requireNonNull(exception, "ошибка отправки не должна быть null");
 
     for (Throwable cause = exception; cause != null; cause = cause.getCause()) {
-      if (cause instanceof YandexApiException apiException
-          && Integer.valueOf(403).equals(apiException.getStatusCode())) {
-        return SendFailureKind.PERMANENT;
+      if (cause instanceof YandexApiException apiException) {
+        Integer statusCode = apiException.getStatusCode();
+
+        if (statusCode != null) {
+          if (statusCode == 429 || (statusCode >= 500 && statusCode < 600)) {
+            return SendFailureKind.TRANSIENT;
+          }
+
+          if (statusCode >= 400 && statusCode < 500) {
+            return SendFailureKind.PERMANENT;
+          }
+        }
       }
 
       String message = cause.getMessage();
