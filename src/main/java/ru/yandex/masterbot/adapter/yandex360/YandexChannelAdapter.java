@@ -23,9 +23,9 @@ public class YandexChannelAdapter implements ChannelAdapter {
 
   public YandexChannelAdapter(
       @org.springframework.lang.Nullable @Qualifier("yandexUpdateSource") UpdateSource updateSource,
-      @Qualifier("defaultMessengerSender") MessengerSender sender,
-      @Qualifier("defaultMessengerCapabilities") MessengerCapabilities capabilities,
-      @Qualifier("defaultSendErrorClassifier") SendErrorClassifier classifier) {
+      @Qualifier("yandexMessengerSender") MessengerSender sender,
+      @Qualifier("yandexMessengerCapabilities") MessengerCapabilities capabilities,
+      @Qualifier("yandexSendErrorClassifier") SendErrorClassifier classifier) {
     this.sender = Objects.requireNonNull(sender);
     this.capabilities = Objects.requireNonNull(capabilities);
     this.classifier = Objects.requireNonNull(classifier);
