@@ -9,6 +9,9 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ru.yandex.masterbot.adapter.telegram.client.TelegramClient;
 import ru.yandex.masterbot.adapter.telegram.inbound.TelegramUpdateProcessor;
+import ru.yandex.masterbot.adapter.telegram.outbound.TelegramMessengerCapabilities;
+import ru.yandex.masterbot.adapter.telegram.outbound.TelegramSendErrorClassifier;
+import ru.yandex.masterbot.adapter.telegram.outbound.TelegramSender;
 import ru.yandex.masterbot.application.channel.ChannelPollingLifecycle;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.domain.channel.Channel;
@@ -36,7 +39,7 @@ class TelegramContextSmokeTest extends AbstractIntegrationTest {
   private TelegramClient client;
 
   @Test
-  void registersOneSourceProcessorAndPollingLifecycle() {
+  void registersTelegramComponentsAndPollingLifecycle() {
     assertThat(context.getBeansOfType(UpdateSource.class)).containsOnlyKeys("telegramUpdateSource");
 
     assertThat(context.getBeansOfType(TelegramUpdateProcessor.class)).hasSize(1);
@@ -52,6 +55,16 @@ class TelegramContextSmokeTest extends AbstractIntegrationTest {
 
     assertThat(adapter.channel()).isEqualTo(Channel.TELEGRAM);
     assertThat(adapter.updateSource()).isSameAs(source);
+
+    assertThat(registry.sender(Channel.TELEGRAM)).isInstanceOf(TelegramSender.class);
+    assertThat(registry.capabilities(Channel.TELEGRAM))
+        .isInstanceOf(TelegramMessengerCapabilities.class);
+    assertThat(registry.classifier(Channel.TELEGRAM))
+        .isInstanceOf(TelegramSendErrorClassifier.class);
+
+    assertThat(adapter.sender()).isSameAs(registry.sender(Channel.TELEGRAM));
+    assertThat(adapter.capabilities()).isSameAs(registry.capabilities(Channel.TELEGRAM));
+    assertThat(adapter.classifier()).isSameAs(registry.classifier(Channel.TELEGRAM));
 
     assertThat(registry.getAll())
         .extracting(ChannelAdapter::channel)

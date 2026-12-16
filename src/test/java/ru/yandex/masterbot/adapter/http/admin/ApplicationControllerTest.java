@@ -5,6 +5,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -22,6 +23,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import ru.yandex.masterbot.adapter.http.error.GlobalExceptionHandler;
 import ru.yandex.masterbot.application.admin.ApplicationListService;
 import ru.yandex.masterbot.config.SecurityConfig;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 import ru.yandex.masterbot.port.ApplicationListQuery;
 
 @WebMvcTest(ApplicationController.class)
@@ -35,6 +37,7 @@ class ApplicationControllerTest {
   private static final String ADMIN_TOKEN = "admin-secret-token";
 
   @Autowired private MockMvc mockMvc;
+  @MockitoBean private ApplicationDetailsQuery applicationDetails;
 
   @Test
   void getApplicationsReturnsPage() throws Exception {
@@ -148,11 +151,13 @@ class ApplicationControllerTest {
   }
 
   @Test
-  void getApplicationReturnsNotImplemented() throws Exception {
+  void missingApplicationReturnsProblemDetail() throws Exception {
     mockMvc
         .perform(
             get("/api/v1/applications/550e8400-e29b-41d4-a716-446655440000")
                 .header("Authorization", "Bearer " + ADMIN_TOKEN))
-        .andExpect(status().isNotImplemented());
+        .andExpect(status().isNotFound())
+        .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
+        .andExpect(jsonPath("$.status").value(404));
   }
 }

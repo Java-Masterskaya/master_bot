@@ -8,12 +8,15 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import ru.yandex.masterbot.adapter.telegram.TelegramChannelAdapter;
+import ru.yandex.masterbot.adapter.telegram.client.TelegramClient;
 import ru.yandex.masterbot.adapter.yandex360.YandexChannelAdapter;
 import ru.yandex.masterbot.adapter.yandex360.client.YandexClient;
 import ru.yandex.masterbot.adapter.yandex360.outbound.YandexMessengerCapabilities;
 import ru.yandex.masterbot.adapter.yandex360.outbound.YandexMessengerSender;
 import ru.yandex.masterbot.adapter.yandex360.outbound.YandexSendErrorClassifier;
 import ru.yandex.masterbot.config.MessengerConfiguration;
+import ru.yandex.masterbot.config.TelegramOutboundConfig;
+import ru.yandex.masterbot.port.ButtonPayloadStore;
 import ru.yandex.masterbot.test.MessengerTestConfiguration;
 
 class ChannelAdapterRegistrationTest {
@@ -24,11 +27,14 @@ class ChannelAdapterRegistrationTest {
               MessengerConfiguration.class,
               MessengerTestConfiguration.class,
               YandexClientTestConfiguration.class,
+              TelegramOutboundConfig.class,
               TelegramChannelAdapter.class,
               YandexChannelAdapter.class,
               YandexMessengerSender.class,
               YandexMessengerCapabilities.class,
-              YandexSendErrorClassifier.class);
+              YandexSendErrorClassifier.class)
+          .withBean(TelegramClient.class, () -> mock(TelegramClient.class))
+          .withBean(ButtonPayloadStore.class, () -> mock(ButtonPayloadStore.class));
 
   @Test
   void doesNotRegisterAdaptersWhenBothChannelsDisabled() {

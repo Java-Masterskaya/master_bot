@@ -13,6 +13,7 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.ProblemDetail;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -27,6 +28,7 @@ import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationListItemResponse;
 import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationListResponse;
 import ru.yandex.masterbot.adapter.http.admin.dto.TransitionRequest;
 import ru.yandex.masterbot.application.admin.ApplicationListService;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 
 /** HTTP-контроллер административных операций с заявками. */
 @RestController
@@ -34,9 +36,12 @@ import ru.yandex.masterbot.application.admin.ApplicationListService;
 @Tag(name = "Applications", description = "Управление заявками")
 public class ApplicationController {
 
+  private final ApplicationDetailsQuery applicationDetails;
   private final ApplicationListService applicationListService;
 
-  public ApplicationController(ApplicationListService applicationListService) {
+  public ApplicationController(
+      ApplicationDetailsQuery applicationDetails, ApplicationListService applicationListService) {
+    this.applicationDetails = applicationDetails;
     this.applicationListService = applicationListService;
   }
 
@@ -55,16 +60,24 @@ public class ApplicationController {
         responseCode = "401",
         description = "Отсутствует или неверный токен администратора",
         content = @Content),
-    @ApiResponse(responseCode = "404", description = "Заявка не найдена", content = @Content),
     @ApiResponse(
-        responseCode = "501",
-        description = "Заглушка: реализация бизнес-логики ещё не выполнена",
-        content = @Content)
+        responseCode = "404",
+        description = "Заявка не найдена",
+        content =
+            @Content(
+                mediaType = "application/problem+json",
+                schema = @Schema(implementation = ProblemDetail.class)))
   })
-  public ResponseEntity<ApplicationDetailsResponse> getApplication(
+  public ResponseEntity<?> getApplication(
       @Parameter(description = "UUID заявки", in = ParameterIn.PATH) @PathVariable UUID id) {
-
-    return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    return applicationDetails
+        .findDetails(id)
+        .<ResponseEntity<?>>map(
+            details -> ResponseEntity.ok(ApplicationDetailsResponse.from(details)))
+        .orElseGet(() ->
+            ResponseEntity.of(
+                    ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, "Заявка не найдена"))
+                .build());
   }
 
   @GetMapping

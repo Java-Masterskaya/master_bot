@@ -35,6 +35,7 @@ class TelegramInboundConfigTest {
           .withUserConfiguration(
               PropertiesConfiguration.class,
               TelegramInboundConfig.class,
+              TelegramOutboundConfig.class,
               TelegramUpdateSource.class,
               TelegramChannelAdapter.class,
               PollingConfiguration.class,
