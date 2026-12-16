@@ -25,7 +25,9 @@ import ru.yandex.masterbot.test.AbstractIntegrationTest;
       "app.channels.telegram.enabled=true",
       "app.channels.telegram.mode=WEBHOOK",
       "app.channels.telegram.base-url=http://localhost",
-      "app.channels.telegram.token=test-telegram-token"
+      "app.channels.telegram.token=test-telegram-token",
+      "app.channels.telegram.webhook.url=https://example.com/webhook",
+      "app.channels.telegram.webhook.secret-token=test-secret-token"
     })
 public class DialogServiceIntegrationTest extends AbstractIntegrationTest {
   @Autowired private IncomingEventProcessor processor;
@@ -76,7 +78,7 @@ public class DialogServiceIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
-  void contextRestartRestoresDialogProgress() {
+  void dialogProgressPersistsAcrossEvents() {
     IncomingEvent event1 =
         new IncomingEvent.Text(Channel.TELEGRAM, "update-1", user, "CRM для продаж");
     assertThat(processor.process(event1)).isEqualTo(IncomingEventProcessor.Outcome.PROCESSED);
