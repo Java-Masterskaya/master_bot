@@ -24,9 +24,9 @@ public class TelegramChannelAdapter implements ChannelAdapter {
   public TelegramChannelAdapter(
       @org.springframework.lang.Nullable @Qualifier("telegramUpdateSource")
           UpdateSource updateSource,
-      @Qualifier("defaultMessengerSender") MessengerSender sender,
-      @Qualifier("defaultMessengerCapabilities") MessengerCapabilities capabilities,
-      @Qualifier("defaultSendErrorClassifier") SendErrorClassifier classifier) {
+      @Qualifier("telegramSender") MessengerSender sender,
+      @Qualifier("telegramMessengerCapabilities") MessengerCapabilities capabilities,
+      @Qualifier("telegramSendErrorClassifier") SendErrorClassifier classifier) {
     this.sender = Objects.requireNonNull(sender);
     this.capabilities = Objects.requireNonNull(capabilities);
     this.classifier = Objects.requireNonNull(classifier);
