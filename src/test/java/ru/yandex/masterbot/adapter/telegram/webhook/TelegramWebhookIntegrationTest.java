@@ -1,16 +1,19 @@
 package ru.yandex.masterbot.adapter.telegram.webhook;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import javax.sql.DataSource;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
@@ -56,6 +59,11 @@ class TelegramWebhookIntegrationTest extends AbstractIntegrationTest {
   private TelegramClient client;
 
   @MockitoSpyBean private DialogServiceImpl dialog;
+
+  @BeforeEach
+  void awaitWebhookRegistration() {
+    await().atMost(Duration.ofSeconds(3)).until(delivery::isReady);
+  }
 
   @Test
   void commitsBeforeResponseAndDeduplicatesRedelivery() throws Exception {
