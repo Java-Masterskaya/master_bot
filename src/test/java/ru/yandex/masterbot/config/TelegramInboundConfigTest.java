@@ -1,15 +1,21 @@
 package ru.yandex.masterbot.config;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.timeout;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+import java.time.Duration;
 import java.util.Map;
 import java.util.stream.Stream;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.MethodSource;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.ConfigurationPropertiesScan;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.env.MapPropertySource;
@@ -17,6 +23,13 @@ import ru.yandex.masterbot.adapter.telegram.TelegramChannelAdapter;
 import ru.yandex.masterbot.adapter.telegram.TelegramUpdateSource;
 import ru.yandex.masterbot.adapter.telegram.client.TelegramClient;
 import ru.yandex.masterbot.adapter.telegram.inbound.TelegramUpdateProcessor;
+import ru.yandex.masterbot.adapter.telegram.webhook.TelegramDeliveryLifecycle;
+import ru.yandex.masterbot.adapter.yandex360.YandexChannelAdapter;
+import ru.yandex.masterbot.adapter.yandex360.client.YandexClient;
+import ru.yandex.masterbot.adapter.yandex360.inbound.YandexUpdateSource;
+import ru.yandex.masterbot.adapter.yandex360.outbound.YandexMessengerCapabilities;
+import ru.yandex.masterbot.adapter.yandex360.outbound.YandexMessengerSender;
+import ru.yandex.masterbot.adapter.yandex360.outbound.YandexSendErrorClassifier;
 import ru.yandex.masterbot.application.channel.ChannelCursorStore;
 import ru.yandex.masterbot.application.channel.ChannelPollingHealth;
 import ru.yandex.masterbot.application.channel.ChannelPollingLifecycle;
@@ -36,6 +49,7 @@ class TelegramInboundConfigTest {
               PropertiesConfiguration.class,
               TelegramInboundConfig.class,
               TelegramOutboundConfig.class,
+              TelegramDeliveryConfig.class,
               TelegramUpdateSource.class,
               TelegramChannelAdapter.class,
               PollingConfiguration.class,
@@ -60,6 +74,8 @@ class TelegramInboundConfigTest {
               "app.polling.stop-timeout=10s",
               "app.polling.backoff-jitter=0.2",
               "app.channels.telegram.token=test",
+              "app.channels.telegram.webhook.url=https://example.org/hook",
+              "app.channels.telegram.webhook.secret-token=secret",
               "app.channels.telegram.base-url=https://api.telegram.org",
               "app.channels.yandex360.enabled=false",
               "app.managers-chat.channel=telegram",
@@ -140,6 +156,96 @@ class TelegramInboundConfigTest {
         });
   }
 
+  @Test
+  void deletionFailureDoesNotFailContextOrStopPolling() {
+    runner
+        .withAllowBeanDefinitionOverriding(true)
+        .withBean(
+            ChannelLock.class,
+            () -> {
+              ChannelLock lock = mock(ChannelLock.class);
+              when(lock.tryAcquire(Channel.TELEGRAM)).thenReturn(true);
+              when(lock.isHeld(Channel.TELEGRAM)).thenReturn(true);
+              return lock;
+            })
+        .withPropertyValues(
+            "app.channels.telegram.enabled=true", "app.channels.telegram.mode=polling")
+        .withBean(
+            TelegramClient.class,
+            () -> {
+              TelegramClient client = mock(TelegramClient.class);
+              org.mockito.Mockito.doThrow(new IllegalStateException("secret"))
+                  .when(client)
+                  .deleteWebhook();
+              return client;
+            })
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          verify(context.getBean(TelegramClient.class), timeout(3000).atLeastOnce())
+              .deleteWebhook();
+          await()
+              .atMost(Duration.ofSeconds(3))
+              .untilAsserted(() ->
+                  assertThat(
+                          context
+                              .getBean(ChannelPollingHealth.class)
+                              .snapshot(Channel.TELEGRAM)
+                              .lastError())
+                      .isEqualTo("Telegram webhook deletion failed"));
+          assertThat(context.getBean(ChannelPollingLifecycle.class).isRunning()).isTrue();
+          assertThat(context.getBean(TelegramDeliveryLifecycle.class).isReady()).isTrue();
+        });
+  }
+
+  @Test
+  void deletionFailureLeavesYandexPollingRunning() {
+    runner
+        .withAllowBeanDefinitionOverriding(true)
+        .withBean(
+            ChannelLock.class,
+            () -> {
+              ChannelLock lock = mock(ChannelLock.class);
+              when(lock.tryAcquire(Channel.TELEGRAM)).thenReturn(true);
+              when(lock.isHeld(Channel.TELEGRAM)).thenReturn(true);
+              return lock;
+            })
+        .withUserConfiguration(
+            YandexUpdateSource.class,
+            YandexChannelAdapter.class,
+            YandexMessengerSender.class,
+            YandexMessengerCapabilities.class,
+            YandexSendErrorClassifier.class)
+        .withBean(YandexClient.class, () -> mock(YandexClient.class))
+        .withPropertyValues(
+            "app.channels.telegram.enabled=true",
+            "app.channels.telegram.mode=polling",
+            "app.channels.yandex360.enabled=true",
+            "app.channels.yandex360.token=test",
+            "app.channels.yandex360.base-url=https://example.org")
+        .withBean(
+            TelegramClient.class,
+            () -> {
+              TelegramClient client = mock(TelegramClient.class);
+              org.mockito.Mockito.doThrow(new IllegalStateException()).when(client).deleteWebhook();
+              return client;
+            })
+        .run(context -> {
+          assertThat(context).hasNotFailed();
+          verify(context.getBean(TelegramClient.class), timeout(3000).atLeastOnce())
+              .deleteWebhook();
+          assertThat(
+                  context
+                      .getBean("telegramPollingLifecycle", ChannelPollingLifecycle.class)
+                      .isRunning())
+              .isTrue();
+          assertThat(
+                  context
+                      .getBean("yandexPollingLifecycle", ChannelPollingLifecycle.class)
+                      .isRunning())
+              .isTrue();
+        });
+  }
+
   private static Stream<Arguments> modes() {
     return Stream.of(
         Arguments.of(null, AppProperties.Mode.POLLING),
@@ -153,6 +259,6 @@ class TelegramInboundConfigTest {
   }
 
   @Configuration(proxyBeanMethods = false)
-  @EnableConfigurationProperties(AppProperties.class)
+  @ConfigurationPropertiesScan(basePackageClasses = AppProperties.class)
   static class PropertiesConfiguration {}
 }

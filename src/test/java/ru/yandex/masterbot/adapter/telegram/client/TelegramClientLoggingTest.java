@@ -38,6 +38,8 @@ class TelegramClientLoggingTest {
     String text = "private-message-marker";
     String callbackData = "private-callback-marker";
     String callbackId = "private-query-marker";
+    String webhookSecret = "private-webhook-secret";
+    String webhookUrl = "https://example.org/private-webhook-marker";
     wireMock
         .getWireMock()
         .register(
@@ -51,6 +53,11 @@ class TelegramClientLoggingTest {
         .getWireMock()
         .register(
             post("/bot" + token + "/answerCallbackQuery")
+                .willReturn(okJson("{\"ok\":true,\"result\":true}")));
+    wireMock
+        .getWireMock()
+        .register(
+            post("/bot" + token + "/setWebhook")
                 .willReturn(okJson("{\"ok\":true,\"result\":true}")));
     wireMock.getWireMock().register(get("/health").willReturn(ok()));
 
@@ -98,6 +105,7 @@ class TelegramClientLoggingTest {
           new TelegramInlineKeyboardMarkup(
               List.of(List.of(new TelegramInlineKeyboardButton("Send", callbackData)))));
       client.answerCallbackQuery(callbackId);
+      client.setWebhook(webhookUrl, webhookSecret);
       try (HttpClient unrelatedClient = HttpClient.newHttpClient()) {
         unrelatedClient.send(
             HttpRequest.newBuilder(URI.create(wireMock.getHttpBaseUrl() + "/health")).build(),
@@ -109,7 +117,9 @@ class TelegramClientLoggingTest {
       String springLogs = springOutput.toString(StandardCharsets.UTF_8);
       assertThat(julLogs).contains("REQUEST:", "RESPONSE:", "/bot***/sendMessage", "/health");
       assertThat(springLogs).contains("Writing [SendRequest[", "Writing [CallbackRequest[");
-      assertThat(julLogs + springLogs).doesNotContain(token, text, callbackData, callbackId);
+      assertThat(springLogs).contains("Writing [WebhookRequest[");
+      assertThat(julLogs + springLogs)
+          .doesNotContain(token, text, callbackData, callbackId, webhookSecret, webhookUrl);
     } finally {
       julLogger.removeHandler(handler);
       handler.close();

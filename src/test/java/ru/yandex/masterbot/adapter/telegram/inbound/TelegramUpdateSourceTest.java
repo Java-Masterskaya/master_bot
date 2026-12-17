@@ -68,6 +68,10 @@ class TelegramUpdateSourceTest {
     wireMock
         .getWireMock()
         .register(
+            post(PREFIX + "/deleteWebhook").willReturn(okJson("{\"ok\":true,\"result\":true}")));
+    wireMock
+        .getWireMock()
+        .register(
             post(PREFIX + "/answerCallbackQuery")
                 .willReturn(okJson("{\"ok\":true,\"result\":true}")));
   }

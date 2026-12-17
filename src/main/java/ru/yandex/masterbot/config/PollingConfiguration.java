@@ -26,8 +26,14 @@ public class PollingConfiguration {
       ChannelLock channelLock,
       ChannelPollingHealth pollingHealth) {
 
+    // Запуском Telegram polling управляет TelegramDeliveryLifecycle.
     return new ChannelPollingLifecycle(
-        source, cursorStore, processor, properties.polling(), channelLock, pollingHealth);
+        source, cursorStore, processor, properties.polling(), channelLock, pollingHealth) {
+      @Override
+      public boolean isAutoStartup() {
+        return false;
+      }
+    };
   }
 
   @Bean

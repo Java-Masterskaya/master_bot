@@ -40,6 +40,74 @@ class TelegramClientTest {
   }
 
   @Test
+  void setsWebhookWithSameUpdateTypesAsPollingAndPreservesPendingUpdates() {
+    wireMock
+        .getWireMock()
+        .register(post(PREFIX + "/setWebhook").willReturn(okJson("{\"ok\":true,\"result\":true}")));
+    client.setWebhook("https://example.org/hook", "webhook-secret");
+    wireMock
+        .getWireMock()
+        .verifyThat(
+            postRequestedFor(urlEqualTo(PREFIX + "/setWebhook"))
+                .withRequestBody(
+                    equalToJson(
+                        """
+                        {"url":"https://example.org/hook","secret_token":"webhook-secret",
+                         "max_connections":1,"allowed_updates":["message","callback_query"],
+                         "drop_pending_updates":false}
+                        """)));
+  }
+
+  @Test
+  void deletesWebhookWithoutDroppingPendingUpdates() {
+    wireMock
+        .getWireMock()
+        .register(
+            post(PREFIX + "/deleteWebhook").willReturn(okJson("{\"ok\":true,\"result\":true}")));
+    client.deleteWebhook();
+    wireMock
+        .getWireMock()
+        .verifyThat(
+            postRequestedFor(urlEqualTo(PREFIX + "/deleteWebhook"))
+                .withRequestBody(equalToJson("{\"drop_pending_updates\":false}")));
+  }
+
+  @Test
+  void doesNotExposeWebhookSecretFromApiError() {
+    wireMock
+        .getWireMock()
+        .register(
+            post(PREFIX + "/setWebhook")
+                .willReturn(
+                    okJson(
+                        "{\"ok\":false,\"error_code\":400,\"description\":\"webhook-secret\"}")));
+    TelegramApiException error =
+        catchThrowableOfType(
+            () -> client.setWebhook("https://example.org/hook", "webhook-secret"),
+            TelegramApiException.class);
+    assertThat(error).hasMessage("Telegram webhook setup failed").hasNoCause();
+  }
+
+  @ParameterizedTest
+  @ValueSource(strings = {"setWebhook", "deleteWebhook"})
+  void rejectsFalseSetupResult(String method) {
+    wireMock
+        .getWireMock()
+        .register(post(PREFIX + "/" + method).willReturn(okJson("{\"ok\":true,\"result\":false}")));
+    TelegramApiException error =
+        catchThrowableOfType(
+            () -> {
+              if (method.equals("setWebhook")) {
+                client.setWebhook("https://example.org/hook", "webhook-secret");
+              } else {
+                client.deleteWebhook();
+              }
+            },
+            TelegramApiException.class);
+    assertThat(error.getKind()).isEqualTo(TelegramApiException.Kind.INVALID_RESPONSE);
+  }
+
+  @Test
   void getsBotFullInfo() {
     wireMock
         .getWireMock()
