@@ -15,7 +15,11 @@ import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @AutoConfigureMockMvc
 @TestPropertySource(
-    properties = {"app.admin.token=admin-secret-token", "app.intake.token=intake-secret-token"})
+    properties = {
+      "app.admin.token=admin-secret-token",
+      "app.intake.token=intake-secret-token",
+      "app.managers-chat.chat-id="
+    })
 class TokenComparisonIntegrationTest extends AbstractIntegrationTest {
 
   private static final String ADMIN_TOKEN = "admin-secret-token";
