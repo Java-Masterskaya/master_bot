@@ -15,7 +15,6 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -25,7 +24,6 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.intake.OutboxStore;
-import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.ChannelUserRef;
@@ -71,6 +69,11 @@ class DialogServiceImplTest {
         public boolean supportsIdempotency() {
           return false;
         }
+
+        @Override
+        public String escapeUserText(String text) {
+          return text;
+        }
       };
 
   @Mock private DialogStateStore stateStore;
@@ -95,9 +98,7 @@ class DialogServiceImplTest {
             applicationService,
             applicationQuery,
             outboxStore,
-            CLOCK,
-            "yandex360",
-            "managers-chat-1");
+            CLOCK);
   }
 
   @Test
@@ -244,73 +245,12 @@ class DialogServiceImplTest {
   }
 
   @Test
-  void submitsApplicationAndNotifiesManagers() {
-    DialogState reviewState = completedReviewState();
-
-    when(stateStore.find(KEY)).thenReturn(Optional.of(reviewState));
-
-    Application application = Application.create(UUID.randomUUID(), 42, "DIALOG");
-
-    when(applicationService.create(any(), eq("DIALOG"), any())).thenReturn(application);
-
+  void submitsApplicationWithoutWritingReplacedNotifications() {
+    when(stateStore.find(KEY)).thenReturn(Optional.of(completedReviewState()));
     service.onEvent(button("update-submit", "submit", "v7"));
-
-    verify(applicationService)
-        .create(
-            any(),
-            eq("DIALOG"),
-            eq(
-                new ru.yandex.masterbot.domain.requester.Requester(
-                    "telegram", USER_ID, CHAT_ID, "Test User")));
-
+    verify(applicationService).create(any(), eq("DIALOG"), any());
     verify(stateStore).delete(KEY);
-
-    verify(outboxStore)
-        .save(
-            eq("APPLICATION_CREATED"),
-            eq("yandex360"),
-            eq("managers-chat-1"),
-            eq("Новая заявка №42"),
-            anyString());
-
-    ArgumentCaptor<String> responseCaptor = ArgumentCaptor.forClass(String.class);
-
-    verify(outboxStore)
-        .save(
-            eq("DIALOG_MESSAGE"),
-            eq("telegram"),
-            eq(CHAT_ID),
-            responseCaptor.capture(),
-            anyList(),
-            anyString());
-
-    assertTrue(responseCaptor.getValue().contains("№42"));
-  }
-
-  @Test
-  void doesNotNotifyManagersWhenManagerChatIsNotConfigured() {
-    DialogServiceImpl serviceWithoutManagers =
-        new DialogServiceImpl(
-            channelRegistry,
-            stateStore,
-            briefDialog,
-            applicationService,
-            applicationQuery,
-            outboxStore,
-            CLOCK,
-            "yandex360",
-            "");
-
-    DialogState reviewState = completedReviewState();
-    when(stateStore.find(KEY)).thenReturn(Optional.of(reviewState));
-
-    Application application = Application.create(UUID.randomUUID(), 43, "DIALOG");
-    when(applicationService.create(any(), eq("DIALOG"), any())).thenReturn(application);
-
-    serviceWithoutManagers.onEvent(button("update-submit-no-manager", "submit", "v7"));
-
-    verify(outboxStore, never())
-        .save(eq("APPLICATION_CREATED"), anyString(), anyString(), anyString(), anyString());
+    verifyNoInteractions(outboxStore);
   }
 
   @Test

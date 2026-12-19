@@ -2,6 +2,8 @@ package ru.yandex.masterbot.adapter.http.intake;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -20,11 +22,13 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import ru.yandex.masterbot.adapter.persistence.entity.IdempotencyEntity;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.IntakeIdempotencyJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.OutboxJpaRepository;
 import ru.yandex.masterbot.application.application.ApplicationService;
+import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
 import ru.yandex.masterbot.application.intake.IntakeApplicationService;
 import ru.yandex.masterbot.application.intake.IntakeIdempotencyStore;
@@ -35,8 +39,10 @@ import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.requester.Requester;
 import ru.yandex.masterbot.test.AbstractIntegrationTest;
+import ru.yandex.masterbot.testing.FakeMessenger;
 
 class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
+  @MockitoBean private ChannelRegistry notificationChannels;
 
   @Autowired private OutboxStore outboxStore;
   @Autowired private JdbcTemplate jdbcTemplate;
@@ -64,6 +70,8 @@ class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 
   @BeforeEach
   void clean() {
+    when(notificationChannels.capabilities(any()))
+        .thenAnswer(invocation -> new FakeMessenger(invocation.getArgument(0)));
     outboxRepository.deleteAll();
     idempotencyRepository.deleteAll();
     applicationRepository.deleteAll();
@@ -98,6 +106,10 @@ class IntakeApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 
     assertThat(applicationRepository.count()).isEqualTo(1);
     assertThat(outboxRepository.count()).isEqualTo(1);
+    assertThat(jdbcTemplate.queryForList("SELECT idempotency_key FROM outbox", String.class))
+        .containsExactly("application:" + first.application().id() + ":created:managers");
+    assertThat(jdbcTemplate.queryForObject("SELECT recipient FROM outbox", String.class))
+        .isEqualTo("test-managers-chat");
   }
 
   @Test

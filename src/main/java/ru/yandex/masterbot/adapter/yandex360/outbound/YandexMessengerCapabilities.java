@@ -25,4 +25,10 @@ public class YandexMessengerCapabilities implements MessengerCapabilities {
   public boolean supportsIdempotency() {
     return true;
   }
+
+  // TODO(OUT-02): Уточнить правила экранирования разметки в Bot API Yandex360.
+  @Override
+  public String escapeUserText(String text) {
+    return text;
+  }
 }
