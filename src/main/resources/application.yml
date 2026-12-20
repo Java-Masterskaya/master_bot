@@ -106,3 +106,5 @@ app:
     chat-id: ${MANAGERS_CHAT_ID:}
   evaluation:
     enabled: ${EVALUATION_ENABLED:false}
+    timeout-minutes: 10
+    watchdog-interval-ms: 60000
