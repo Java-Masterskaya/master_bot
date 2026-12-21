@@ -97,6 +97,41 @@ class AppPropertiesTest {
     }
   }
 
+  @Test
+  void addressedManagersRequireKnownChannelAtStartup() {
+    for (String channel : new String[] {"unknown", "", " "}) {
+      runner
+          .withPropertyValues("app.managers-chat.channel=" + channel)
+          .run(context -> {
+            assertThat(context).hasFailed();
+            assertThat(context.getStartupFailure())
+                .hasStackTraceContaining("app.managers-chat.channel must be known");
+          });
+    }
+    assertThat(new AppProperties.ManagersChat(null, "test-chat").isChannelKnown()).isFalse();
+  }
+
+  @Test
+  void knownManagersChannelsAndAliasAllowStartupWithDisabledTransports() {
+    for (String channel :
+        new String[] {"telegram", "TeLeGrAm", "YANDEX360", "yandex360", "TELEMOST", "telemOst"}) {
+      runner
+          .withPropertyValues("app.managers-chat.channel=" + channel)
+          .run(context -> assertThat(context).hasNotFailed());
+    }
+  }
+
+  @Test
+  void emptyManagersChatDisablesChannelValidation() {
+    for (String chatId : new String[] {"", " "}) {
+      runner
+          .withPropertyValues(
+              "app.managers-chat.channel=unknown", "app.managers-chat.chat-id=" + chatId)
+          .run(context -> assertThat(context).hasNotFailed());
+    }
+    assertThat(new AppProperties.ManagersChat(null, null).isChannelKnown()).isTrue();
+  }
+
   @Configuration(proxyBeanMethods = false)
   @EnableConfigurationProperties(AppProperties.class)
   static class PropertiesConfiguration {}

@@ -5,6 +5,8 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
 
 import java.util.List;
 import java.util.UUID;
@@ -23,6 +25,7 @@ import ru.yandex.masterbot.application.application.ApplicationCreated;
 import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.application.StatusChanged;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
+import ru.yandex.masterbot.application.outbox.OutboxWriter;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.ApplicationStatus;
 import ru.yandex.masterbot.domain.channel.Channel;
@@ -39,7 +42,8 @@ class ApplicationNotificationIntegrationTest extends AbstractIntegrationTest {
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
   @Autowired private ChannelRegistry channels;
-  @MockitoSpyBean private NotificationOutbox outbox;
+  @Autowired private NotificationOutbox outbox;
+  @MockitoSpyBean private OutboxWriter writer;
   private final Requester requester = new Requester("telegram", "user", "requester-chat", "Name");
 
   @BeforeEach
@@ -49,6 +53,7 @@ class ApplicationNotificationIntegrationTest extends AbstractIntegrationTest {
 
   @Test
   void commitsCreateAndTransitionAndDeduplicatesRepeatedEventsWithDisabledChannels() {
+    OutboxWriter writerTarget = AopTestUtils.getUltimateTargetObject(writer);
     assertThat(channels.contains(Channel.TELEGRAM)).isFalse();
     assertThat(channels.contains(Channel.YANDEX360)).isFalse();
     Application created = applications.create(NotificationTestData.brief(), "DIALOG", requester);
@@ -60,6 +65,7 @@ class ApplicationNotificationIntegrationTest extends AbstractIntegrationTest {
         applications.transition(
             created.id(), ApplicationStatus.IN_REVIEW, "manager", "Private comment");
     assertThat(keys(created.id())).hasSize(4);
+    verify(writerTarget, times(4)).enqueue(anyString(), any(OutgoingMessage.class));
     assertThat(applications.findById(created.id()).orElseThrow().status())
         .isEqualTo(ApplicationStatus.IN_REVIEW);
     assertThat(
@@ -99,6 +105,7 @@ class ApplicationNotificationIntegrationTest extends AbstractIntegrationTest {
                   requester));
         });
     assertThat(keys(created.id())).hasSize(4);
+    verify(writerTarget, times(8)).enqueue(anyString(), any(OutgoingMessage.class));
   }
 
   @Test
@@ -138,17 +145,17 @@ class ApplicationNotificationIntegrationTest extends AbstractIntegrationTest {
 
   @Test
   void rollsBackCreationWhenBeforeCommitQueueWriteFails() {
-    NotificationOutbox outboxTarget = AopTestUtils.getUltimateTargetObject(outbox);
+    OutboxWriter writerTarget = AopTestUtils.getUltimateTargetObject(writer);
     AtomicInteger writes = new AtomicInteger();
     doAnswer(
             invocation -> {
-              invocation.callRealMethod();
+              Object result = invocation.callRealMethod();
               if (writes.incrementAndGet() == 2) {
                 throw new IllegalStateException("Queue write failed");
               }
-              return null;
+              return result;
             })
-        .when(outboxTarget)
+        .when(writerTarget)
         .enqueue(anyString(), any(OutgoingMessage.class));
     long before = jdbc.queryForObject("SELECT count(*) FROM applications", Long.class);
     assertThatThrownBy(() -> applications.create(NotificationTestData.brief(), "DIALOG", requester))
@@ -163,13 +170,13 @@ class ApplicationNotificationIntegrationTest extends AbstractIntegrationTest {
   @Test
   void rollsBackStatusHistoryAndNotificationsWhenBeforeCommitFails() {
     Application created = applications.create(NotificationTestData.brief(), "DIALOG", requester);
-    NotificationOutbox outboxTarget = AopTestUtils.getUltimateTargetObject(outbox);
+    OutboxWriter writerTarget = AopTestUtils.getUltimateTargetObject(writer);
     doAnswer(
             invocation -> {
               invocation.callRealMethod();
               throw new IllegalStateException("Queue write failed");
             })
-        .when(outboxTarget)
+        .when(writerTarget)
         .enqueue(anyString(), any(OutgoingMessage.class));
     assertThatThrownBy(() ->
             applications.transition(
