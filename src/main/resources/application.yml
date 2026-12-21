@@ -81,12 +81,21 @@ app:
     consumer:
       name: results
       filter-subject: eval.results.v1
+  polling:
+    initial-backoff: 1s
+    max-backoff: 30s
+    idle-delay: 250ms
+    stop-timeout: 10s
+    backoff-jitter: 0.2
   channels:
     telegram:
       enabled: ${TELEGRAM_ENABLED:false}
       base-url: ${TELEGRAM_URL:https://api.telegram.org}
       token: ${TELEGRAM_TOKEN:}
       mode: ${TELEGRAM_MODE:polling}
+      webhook:
+        url: ${TELEGRAM_WEBHOOK_URL:}
+        secret-token: ${TELEGRAM_WEBHOOK_SECRET:}
     yandex360:
       enabled: ${YANDEX360_ENABLED:false}
       base-url: ${YANDEX360_URL:https://botapi.messenger.yandex.net/bot/v1}
@@ -97,3 +106,5 @@ app:
     chat-id: ${MANAGERS_CHAT_ID:}
   evaluation:
     enabled: ${EVALUATION_ENABLED:false}
+    timeout-minutes: 10
+    watchdog-interval-ms: 60000

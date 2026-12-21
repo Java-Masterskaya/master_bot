@@ -1,5 +1,6 @@
 package ru.yandex.masterbot.config;
 
+import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -19,7 +20,11 @@ import ru.yandex.masterbot.adapter.http.admin.ApplicationController;
 import ru.yandex.masterbot.adapter.http.admin.StatsController;
 import ru.yandex.masterbot.adapter.http.intake.IntakeApplicationMapper;
 import ru.yandex.masterbot.adapter.http.intake.IntakeController;
+import ru.yandex.masterbot.application.admin.ApplicationListService;
+import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.application.intake.IntakeApplicationService;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery;
+import ru.yandex.masterbot.port.ApplicationStatsQuery;
 
 @WebMvcTest(
     controllers = {ApplicationController.class, StatsController.class, IntakeController.class})
@@ -46,12 +51,17 @@ class SecurityRoutingTest {
 
   @Autowired MockMvc mockMvc;
 
-  @MockitoBean IntakeApplicationService intakeApplicationService;
+  @MockitoBean private ApplicationDetailsQuery applicationDetails;
+  @MockitoBean private ApplicationStatsQuery statsQuery;
+
+  @MockitoBean private IntakeApplicationService intakeApplicationService;
+  @MockitoBean private ApplicationListService applicationListService;
+  @MockitoBean private EvaluationApplicationService evaluationApplicationService;
 
   /*
-  Моки фильтров: контекст поднимается, но аутентификацию они не ставят.
-  Значит любой запрос без явной аутентификации должен давать 401 на защищённых путях.
-  */
+   * Моки фильтров: контекст поднимается, но аутентификацию они не ставят.
+   * Значит любой запрос без явной аутентификации должен давать 401 на защищённых путях.
+   */
 
   // ─────────────────────────────────────────────────────────────
   // 1. Без токена → 401 + ProblemDetail
@@ -71,6 +81,14 @@ class SecurityRoutingTest {
   void admin_applications_noToken_returns401() throws Exception {
     mockMvc
         .perform(get("/api/v1/applications/{id}", UUID.randomUUID()))
+        .andExpect(status().isUnauthorized());
+  }
+
+  @Test
+  @DisplayName("Admin: без токена на /applications/{id}/evaluations → 401")
+  void admin_evaluations_noToken_returns401() throws Exception {
+    mockMvc
+        .perform(post("/api/v1/applications/{id}/evaluations", UUID.randomUUID()))
         .andExpect(status().isUnauthorized());
   }
 
@@ -121,6 +139,16 @@ class SecurityRoutingTest {
         .andExpect(status().isUnauthorized());
   }
 
+  @Test
+  @DisplayName("Intake-токен на /applications/{id}/evaluations → 401")
+  void intakeToken_onEvaluations_returns401() throws Exception {
+    mockMvc
+        .perform(
+            post("/api/v1/applications/{id}/evaluations", UUID.randomUUID())
+                .header("Authorization", "Bearer " + INTAKE_TOKEN))
+        .andExpect(status().isUnauthorized());
+  }
+
   // ─────────────────────────────────────────────────────────────
   // 3. Admin-токен на intake-путь → 401
   // ─────────────────────────────────────────────────────────────
@@ -139,21 +167,37 @@ class SecurityRoutingTest {
   }
 
   // ─────────────────────────────────────────────────────────────
-  // 4. Открытые пути (цепочка @Order(3))
+  // 4. Admin-токен на evaluation-путь → запрос авторизован
+  // ─────────────────────────────────────────────────────────────
+
+  @Test
+  @DisplayName("Admin-токен на /applications/{id}/evaluations → 202")
+  void adminToken_onEvaluations_returnsAccepted() throws Exception {
+    UUID applicationId = UUID.randomUUID();
+
+    mockMvc
+        .perform(
+            post("/api/v1/applications/{id}/evaluations", applicationId)
+                .header("Authorization", "Bearer " + ADMIN_TOKEN))
+        .andExpect(status().isAccepted());
+
+    verify(evaluationApplicationService).restartEvaluation(applicationId);
+  }
+
+  // ─────────────────────────────────────────────────────────────
+  // 5. Открытые пути (цепочка @Order(3))
   // ─────────────────────────────────────────────────────────────
 
   @Test
   @DisplayName("Swagger открыт без токена")
   void swagger_isPermitted() throws Exception {
-    mockMvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound()); // 404 от MVC, но НЕ 401
+    mockMvc.perform(get("/v3/api-docs")).andExpect(status().isNotFound());
   }
 
   @Test
   @DisplayName("Actuator health открыт без токена")
   void actuatorHealth_isPermitted() throws Exception {
-    mockMvc
-        .perform(get("/actuator/health"))
-        .andExpect(status().isNotFound()); // 404 от MVC, но НЕ 401
+    mockMvc.perform(get("/actuator/health")).andExpect(status().isNotFound());
   }
 
   @Test

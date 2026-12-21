@@ -9,6 +9,7 @@ import java.io.IOException;
 import java.net.http.HttpClient;
 import java.time.Duration;
 import java.util.List;
+import org.jspecify.annotations.NonNull;
 import org.springframework.http.MediaType;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.web.client.ResourceAccessException;
@@ -21,6 +22,7 @@ import ru.yandex.masterbot.adapter.telegram.client.dto.TelegramUpdate;
 
 /** Тонкий HTTP-клиент Bot API. Не сохраняет offset и не повторяет запросы. */
 public class TelegramClient {
+  private static final List<String> ALLOWED_UPDATES = List.of("message", "callback_query");
   private final RestClient client;
   private final RestClient pollingClient;
   private final ObjectMapper mapper;
@@ -60,8 +62,48 @@ public class TelegramClient {
             .post()
             .uri("/getUpdates")
             .contentType(MediaType.APPLICATION_JSON)
-            .body(new UpdatesRequest(offset, 25, List.of("message", "callback_query"))),
+            .body(new UpdatesRequest(offset, 25, ALLOWED_UPDATES)),
         mapper.getTypeFactory().constructCollectionType(List.class, TelegramUpdate.class));
+  }
+
+  /** Регистрирует webhook без удаления накопленных обновлений. */
+  public void setWebhook(String url, String secretToken) {
+    try {
+      Boolean result =
+          execute(
+              client
+                  .post()
+                  .uri("/setWebhook")
+                  .contentType(MediaType.APPLICATION_JSON)
+                  .body(new WebhookRequest(url, secretToken, 1, ALLOWED_UPDATES, false)),
+              mapper.constructType(Boolean.class));
+      if (!result) {
+        throw invalidResponse(200);
+      }
+    } catch (TelegramApiException exception) {
+      // Telegram может отразить секрет из запроса в описании ошибки.
+      throw new TelegramApiException(
+          exception.getKind(),
+          exception.getHttpStatus(),
+          exception.getErrorCode(),
+          "Telegram webhook setup failed",
+          exception.getRetryAfter());
+    }
+  }
+
+  /** Удаляет webhook перед polling, сохраняя накопленные обновления. */
+  public void deleteWebhook() {
+    Boolean result =
+        execute(
+            client
+                .post()
+                .uri("/deleteWebhook")
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(new DeleteWebhookRequest(false)),
+            mapper.constructType(Boolean.class));
+    if (!result) {
+      throw invalidResponse(200);
+    }
   }
 
   /** Отправляет текст и необязательную inline-клавиатуру в указанный чат. */
@@ -88,18 +130,19 @@ public class TelegramClient {
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(new CallbackRequest(callbackQueryId)),
             mapper.constructType(Boolean.class));
-    if (!Boolean.TRUE.equals(answered)) {
+    if (!answered) {
       throw invalidResponse(200);
     }
   }
 
-  private RestClient createClient(String baseUrl, HttpClient httpClient, Duration timeout) {
+  private @NonNull RestClient createClient(
+      String baseUrl, HttpClient httpClient, Duration timeout) {
     JdkClientHttpRequestFactory factory = new JdkClientHttpRequestFactory(httpClient);
     factory.setReadTimeout(timeout);
     return RestClient.builder().baseUrl(baseUrl + "/bot" + token).requestFactory(factory).build();
   }
 
-  private <T> T execute(RestClient.RequestHeadersSpec<?> request, JavaType resultType) {
+  private <T> T execute(RestClient.@NonNull RequestHeadersSpec<?> request, JavaType resultType) {
     try {
       return request.exchange((httpRequest, response) -> {
         int status = response.getStatusCode().value();
@@ -151,6 +194,7 @@ public class TelegramClient {
     }
   }
 
+  @NonNull
   private TelegramApiException invalidResponse(int status) {
     return new TelegramApiException(
         TelegramApiException.Kind.INVALID_RESPONSE,
@@ -159,6 +203,21 @@ public class TelegramClient {
         "Invalid Telegram response",
         null);
   }
+
+  private record WebhookRequest(
+      String url,
+      @JsonProperty("secret_token") String secretToken,
+      @JsonProperty("max_connections") int maxConnections,
+      @JsonProperty("allowed_updates") List<String> allowedUpdates,
+      @JsonProperty("drop_pending_updates") boolean dropPendingUpdates) {
+    @Override
+    public @NonNull String toString() {
+      return "WebhookRequest[url=***, secretToken=***]";
+    }
+  }
+
+  private record DeleteWebhookRequest(
+      @JsonProperty("drop_pending_updates") boolean dropPendingUpdates) {}
 
   @JsonInclude(JsonInclude.Include.NON_NULL)
   private record UpdatesRequest(
@@ -170,14 +229,14 @@ public class TelegramClient {
       String text,
       @JsonProperty("reply_markup") TelegramInlineKeyboardMarkup replyMarkup) {
     @Override
-    public String toString() {
+    public @NonNull String toString() {
       return "SendRequest[chatId=***, text=***, replyMarkup=***]";
     }
   }
 
   private record CallbackRequest(@JsonProperty("callback_query_id") String callbackQueryId) {
     @Override
-    public String toString() {
+    public @NonNull String toString() {
       return "CallbackRequest[callbackQueryId=***]";
     }
   }

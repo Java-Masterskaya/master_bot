@@ -11,4 +11,7 @@ public interface MessengerCapabilities {
 
   /** Поддерживает ли канал ключи идемпотентности при отправке. */
   boolean supportsIdempotency();
+
+  /** Экранирует пользовательский текст под формат исходящих сообщений канала. */
+  String escapeUserText(String text);
 }

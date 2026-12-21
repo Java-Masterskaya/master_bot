@@ -9,6 +9,9 @@ import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import ru.yandex.masterbot.application.admin.InvalidApplicationListRequestException;
+import ru.yandex.masterbot.application.evaluation.exception.ApplicationNotFoundException;
+import ru.yandex.masterbot.application.evaluation.exception.EvaluationAlreadyRunningException;
 import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
 import ru.yandex.masterbot.config.PayloadTooLargeException;
 
@@ -49,6 +52,7 @@ public class GlobalExceptionHandler {
             "Idempotency-Key уже использован с другим телом запроса");
     problem.setTitle("Idempotency conflict");
     problem.setProperty("idempotencyKey", e.getKey());
+
     return ResponseEntity.unprocessableEntity().body(problem);
   }
 
@@ -57,17 +61,20 @@ public class GlobalExceptionHandler {
     ProblemDetail problem =
         ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, e.getMessage());
     problem.setTitle("Payload too large");
+
     return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(problem);
   }
 
   @ExceptionHandler(HttpMessageNotReadableException.class)
   public ResponseEntity<ProblemDetail> handleNotReadable(HttpMessageNotReadableException e) {
     Throwable cause = e.getCause();
+
     while (cause != null) {
       if (cause instanceof PayloadTooLargeException ptle) {
         ProblemDetail problem =
             ProblemDetail.forStatusAndDetail(HttpStatus.PAYLOAD_TOO_LARGE, ptle.getMessage());
         problem.setTitle("Payload too large");
+
         return ResponseEntity.status(HttpStatus.PAYLOAD_TOO_LARGE).body(problem);
       }
       cause = cause.getCause();
@@ -76,6 +83,42 @@ public class GlobalExceptionHandler {
     ProblemDetail problem =
         ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "Некорректное тело запроса");
     problem.setTitle("Malformed request");
+
     return ResponseEntity.badRequest().body(problem);
+  }
+
+  @ExceptionHandler(InvalidApplicationListRequestException.class)
+  public ResponseEntity<ProblemDetail> handleInvalidApplicationListRequest(
+      InvalidApplicationListRequestException exception) {
+
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_ENTITY, exception.getMessage());
+    problem.setTitle("Invalid application list request");
+
+    return ResponseEntity.unprocessableEntity().body(problem);
+  }
+
+  /** Заявка не найдена. */
+  @ExceptionHandler(ApplicationNotFoundException.class)
+  public ResponseEntity<ProblemDetail> handleApplicationNotFound(
+      ApplicationNotFoundException exception) {
+
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.NOT_FOUND, exception.getMessage());
+    problem.setTitle("Application not found");
+
+    return ResponseEntity.status(HttpStatus.NOT_FOUND).body(problem);
+  }
+
+  /** Для заявки уже существует активное задание оценки. */
+  @ExceptionHandler(EvaluationAlreadyRunningException.class)
+  public ResponseEntity<ProblemDetail> handleEvaluationAlreadyRunning(
+      EvaluationAlreadyRunningException exception) {
+
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+    problem.setTitle("Evaluation already running");
+
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
   }
 }

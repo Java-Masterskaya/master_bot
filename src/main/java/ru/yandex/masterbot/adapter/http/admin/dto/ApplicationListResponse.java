@@ -3,14 +3,10 @@ package ru.yandex.masterbot.adapter.http.admin.dto;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.util.List;
 
-/**
- * Ответ со списком заявок.
- *
- * <p>Структура ответа является предварительной и подлежит согласованию с командой.
- */
-@Schema(description = "Страница заявок (предварительная структура)")
+/** Ответ со списком заявок. */
+@Schema(description = "Application list page")
 public record ApplicationListResponse(
-    @Schema(description = "Элементы списка заявок") List<ApplicationListItemResponse> items,
+    @Schema(description = "Application list page") List<ApplicationListItemResponse> items,
     @Schema(
             description =
                 "Курсор для получения следующей страницы; null, если следующей страницы нет",

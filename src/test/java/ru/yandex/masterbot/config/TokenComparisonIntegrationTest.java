@@ -11,11 +11,15 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
-import ru.yandex.masterbot.AbstractIntegrationTest;
+import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
 @AutoConfigureMockMvc
 @TestPropertySource(
-    properties = {"app.admin.token=admin-secret-token", "app.intake.token=intake-secret-token"})
+    properties = {
+      "app.admin.token=admin-secret-token",
+      "app.intake.token=intake-secret-token",
+      "app.managers-chat.chat-id="
+    })
 class TokenComparisonIntegrationTest extends AbstractIntegrationTest {
 
   private static final String ADMIN_TOKEN = "admin-secret-token";
@@ -27,7 +31,7 @@ class TokenComparisonIntegrationTest extends AbstractIntegrationTest {
   void adminToken_onStats_passesSecurity() throws Exception {
     mockMvc
         .perform(get("/api/v1/stats").header("Authorization", "Bearer " + ADMIN_TOKEN))
-        .andExpect(status().isNotImplemented()); // 501 — значит security пройден
+        .andExpect(status().isOk());
   }
 
   @Test

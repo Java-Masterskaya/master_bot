@@ -6,12 +6,15 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
-import org.springframework.http.HttpStatus;
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 import ru.yandex.masterbot.adapter.http.admin.dto.StatsResponse;
+import ru.yandex.masterbot.port.ApplicationStatsQuery;
 
 /** HTTP-контроллер административной статистики. */
 @RestController
@@ -19,12 +22,16 @@ import ru.yandex.masterbot.adapter.http.admin.dto.StatsResponse;
 @Tag(name = "Statistics", description = "Статистика по заявкам")
 public class StatsController {
 
+  private final ApplicationStatsQuery statsQuery;
+
+  public StatsController(ApplicationStatsQuery statsQuery) {
+    this.statsQuery = statsQuery;
+  }
+
   @GetMapping
   @Operation(
       summary = "Получить статистику",
-      description =
-          "Возвращает агрегированную статистику по заявкам, "
-              + "заявителям, рекомендациям и использованию токенов.")
+      description = "Возвращает счётчики заявок и медианное время до первого решения.")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -33,13 +40,19 @@ public class StatsController {
     @ApiResponse(
         responseCode = "401",
         description = "Отсутствует или неверный токен администратора",
-        content = @Content),
-    @ApiResponse(
-        responseCode = "501",
-        description = "Заглушка: реализация бизнес-логики ещё не выполнена",
         content = @Content)
   })
   public ResponseEntity<StatsResponse> getStats() {
-    return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    var stats = statsQuery.read(Instant.now());
+    return ResponseEntity.ok(
+        new StatsResponse(
+            stats.byStatus(),
+            stats.bySource(),
+            stats.last7Days(),
+            stats.last30Days(),
+            List.of(),
+            stats.medianTimeToDecisionSeconds(),
+            Map.of(),
+            0));
   }
 }

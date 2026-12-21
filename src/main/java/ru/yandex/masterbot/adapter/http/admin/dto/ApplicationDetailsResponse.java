@@ -1,10 +1,13 @@
 package ru.yandex.masterbot.adapter.http.admin.dto;
 
+import com.fasterxml.jackson.annotation.JsonInclude;
 import io.swagger.v3.oas.annotations.media.Schema;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery.Details;
 
 /** Полная карточка заявки для административного API. */
 @Schema(description = "Полная информация о заявке")
@@ -17,7 +20,9 @@ public record ApplicationDetailsResponse(
     @Schema(description = "Исходные данные запроса") Map<String, Object> rawPayload,
     @Schema(description = "Текущий статус заявки", example = "IN_REVIEW") String status,
     @Schema(description = "История изменения статусов") List<StatusHistoryItem> statusHistory,
-    @Schema(description = "Результат последней оценки заявки") EvaluationDetails evaluation,
+    @JsonInclude(JsonInclude.Include.ALWAYS)
+        @Schema(description = "Результат последней оценки заявки", nullable = true)
+        EvaluationDetails evaluation,
     @Schema(description = "Версия заявки для контроля конкурентных изменений") long version,
     @Schema(description = "Дата и время создания заявки") Instant createdAt,
     @Schema(description = "Дата и время последнего обновления заявки") Instant updatedAt) {
@@ -42,6 +47,44 @@ public record ApplicationDetailsResponse(
       @Schema(description = "Сроки реализации", example = "3 месяца") String deadlines,
       @Schema(description = "Контакт заказчика", example = "manager@example.com")
           String customerContact) {}
+
+  public static ApplicationDetailsResponse from(Details details) {
+    var requester = details.requester();
+    var stored = details.brief().answers();
+    Map<String, Object> raw = details.rawPayload();
+    var brief =
+        new Brief(
+            stored.get(BriefField.PROJECT_NAME),
+            stored.get(BriefField.CUSTOMER_ORGANIZATION),
+            stored.get(BriefField.PRODUCT_DESCRIPTION),
+            stored.get(BriefField.EXPECTED_RESULT_MVP),
+            stored.get(BriefField.TECH_STACK_REQUIREMENTS),
+            stored.get(BriefField.DEADLINE_TEXT),
+            stored.get(BriefField.CUSTOMER_CONTACT));
+    return new ApplicationDetailsResponse(
+        details.id(),
+        details.number(),
+        details.source(),
+        requester == null
+            ? null
+            : new RequesterInfo(requester.userId(), null, requester.name(), requester.chatId()),
+        brief,
+        raw,
+        details.status().name(),
+        details.history().stream()
+            .map(entry ->
+                new StatusHistoryItem(
+                    entry.from() == null ? null : entry.from().name(),
+                    entry.to().name(),
+                    entry.comment(),
+                    entry.actor(),
+                    entry.at()))
+            .toList(),
+        null,
+        details.version(),
+        details.createdAt(),
+        details.updatedAt());
+  }
 
   /** Запись об одном изменении статуса заявки. */
   @Schema(description = "Элемент истории изменения статусов")
