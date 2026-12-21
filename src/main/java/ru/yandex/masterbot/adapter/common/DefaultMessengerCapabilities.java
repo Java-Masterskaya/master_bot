@@ -12,4 +12,9 @@ public record DefaultMessengerCapabilities(
       throw new IllegalArgumentException("максимальная длина сообщения должна быть положительной");
     }
   }
+
+  @Override
+  public String escapeUserText(String text) {
+    return text;
+  }
 }

@@ -288,10 +288,7 @@ public class BriefDialog {
             state.target(),
             DialogPhase.SUBMITTED);
 
-    return new DialogResult(
-        submittedState,
-        List.of(message(state.target(), "Спасибо! Бриф отправлен.")),
-        Optional.of(new SubmitApplication(brief)));
+    return new DialogResult(submittedState, List.of(), Optional.of(new SubmitApplication(brief)));
   }
 
   private DialogResult cancel(DialogState state, Instant now) {

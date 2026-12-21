@@ -263,6 +263,19 @@ class BriefDialogTest {
     assertTrue(result.outgoingMessages().getFirst().text().contains("Введите номер поля"));
   }
 
+  @Test
+  void submitReturnsIntentWithoutReplacingNotification() {
+    DialogResult result =
+        dialog.handle(
+            filledState(BUTTON_CAPABILITIES),
+            button("submit", "v7"),
+            NEXT_TIME,
+            BUTTON_CAPABILITIES);
+    assertTrue(result.intent().isPresent());
+    assertTrue(result.outgoingMessages().isEmpty());
+    assertEquals(DialogPhase.SUBMITTED, result.newState().phase());
+  }
+
   private static Stream<Arguments> invalidAnswers() {
     return Stream.of(
         Arguments.of(BriefField.PROJECT_NAME, "ab"),

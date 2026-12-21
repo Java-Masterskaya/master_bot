@@ -5,6 +5,7 @@ import jakarta.validation.constraints.AssertTrue;
 import jakarta.validation.constraints.NotNull;
 import java.time.Duration;
 import java.util.List;
+import java.util.Locale;
 import org.jspecify.annotations.NonNull;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.boot.context.properties.bind.DefaultValue;
@@ -134,7 +135,23 @@ public record AppProperties(
     }
   }
 
-  public record ManagersChat(String channel, String chatId) {}
+  public record ManagersChat(String channel, String chatId) {
+
+    /** Проверяет канал, если уведомления менеджерам включены адресом чата. */
+    @AssertTrue(message = "app.managers-chat.channel must be known when chat-id is nonempty")
+    public boolean isChannelKnown() {
+      if (chatId == null || chatId.isBlank()) {
+        return true;
+      }
+      if (channel == null) {
+        return false;
+      }
+      return switch (channel.toUpperCase(Locale.ROOT)) {
+        case "TELEGRAM", "YANDEX360", "TELEMOST" -> true;
+        default -> false;
+      };
+    }
+  }
 
   /** Настройки модуля оценки. */
   public record Evaluation(boolean enabled) {}

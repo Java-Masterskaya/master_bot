@@ -101,6 +101,11 @@ public class FakeMessenger
     return true;
   }
 
+  @Override
+  public String escapeUserText(String text) {
+    return text;
+  }
+
   // --- SendErrorClassifier ---
 
   @Override

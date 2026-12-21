@@ -2,10 +2,13 @@ package ru.yandex.masterbot.application.dialog;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.annotation.DirtiesContext;
 import org.springframework.test.context.TestPropertySource;
 import ru.yandex.masterbot.adapter.persistence.entity.embeddable.DialogStateId;
@@ -14,6 +17,7 @@ import ru.yandex.masterbot.adapter.persistence.repository.ChannelInboxJpaReposit
 import ru.yandex.masterbot.adapter.persistence.repository.DialogStatesJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.OutboxJpaRepository;
 import ru.yandex.masterbot.application.channel.IncomingEventProcessor;
+import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.ChannelUserRef;
 import ru.yandex.masterbot.domain.channel.IncomingEvent;
@@ -22,6 +26,7 @@ import ru.yandex.masterbot.test.AbstractIntegrationTest;
 @DirtiesContext(classMode = DirtiesContext.ClassMode.AFTER_CLASS)
 @TestPropertySource(
     properties = {
+      "app.managers-chat.channel=telegram",
       "app.channels.telegram.enabled=true",
       "app.channels.telegram.mode=WEBHOOK",
       "app.channels.telegram.base-url=http://localhost",
@@ -41,6 +46,10 @@ public class DialogServiceIntegrationTest extends AbstractIntegrationTest {
   @Autowired private ApplicationJpaRepository applicationRepository;
 
   @Autowired private OutboxJpaRepository outboxRepository;
+
+  @Autowired private JdbcTemplate jdbc;
+
+  @Autowired private AppProperties properties;
 
   private final ChannelUserRef user =
       new ChannelUserRef(Channel.TELEGRAM, "user-1", "chat-1", "Ivan");
@@ -100,5 +109,52 @@ public class DialogServiceIntegrationTest extends AbstractIntegrationTest {
 
     var stateAfterStep3 = stateRepository.findById(stateId).orElseThrow();
     assertThat(stateAfterStep3.getData().get("answers")).asString().contains("ООО Ромашка");
+  }
+
+  @Test
+  void submitAndDuplicateUpdateCommitOnlyOneConfirmationAndCard() {
+    processor.process(new IncomingEvent.Text(Channel.TELEGRAM, "start-submit", user, "start"));
+    String[] answers = {
+      "Reports",
+      "Team",
+      "A service collecting and analyzing project reports.",
+      "A working reporting dashboard",
+      "Java",
+      "One month",
+      "user@example.org"
+    };
+    for (int i = 0; i < answers.length; i++) {
+      assertThat(
+              processor.process(
+                  new IncomingEvent.Text(Channel.TELEGRAM, "answer-submit-" + i, user, answers[i])))
+          .isEqualTo(IncomingEventProcessor.Outcome.PROCESSED);
+    }
+    long previousMessages = outboxRepository.count();
+    IncomingEvent.ButtonPress submit =
+        new IncomingEvent.ButtonPress(Channel.TELEGRAM, "submit-final", user, "submit", "v7");
+    assertThat(processor.process(submit)).isEqualTo(IncomingEventProcessor.Outcome.PROCESSED);
+    assertThat(applicationRepository.count()).isEqualTo(1);
+    UUID applicationId = applicationRepository.findAll().getFirst().getId();
+    String prefix = "application:" + applicationId + ":created:";
+    String notificationQuery =
+        "SELECT idempotency_key, recipient FROM outbox WHERE idempotency_key LIKE ?";
+    List<Map<String, Object>> notifications = jdbc.queryForList(notificationQuery, prefix + "%");
+    assertThat(notifications)
+        .containsExactlyInAnyOrder(
+            Map.of("idempotency_key", prefix + "requester", "recipient", user.chatId()),
+            Map.of(
+                "idempotency_key",
+                prefix + "managers",
+                "recipient",
+                properties.managersChat().chatId()));
+    assertThat(outboxRepository.count()).isEqualTo(previousMessages + 2);
+    assertThat(stateStore.find(key)).isEmpty();
+
+    assertThat(processor.process(submit)).isEqualTo(IncomingEventProcessor.Outcome.PROCESSED);
+    assertThat(applicationRepository.count()).isEqualTo(1);
+    assertThat(outboxRepository.count()).isEqualTo(previousMessages + 2);
+    assertThat(jdbc.queryForList(notificationQuery, prefix + "%"))
+        .containsExactlyInAnyOrderElementsOf(notifications);
+    assertThat(stateStore.find(key)).isEmpty();
   }
 }
