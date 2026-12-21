@@ -8,6 +8,7 @@ import static org.mockito.Mockito.verify;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Optional;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -102,10 +103,12 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
   }
 
   private int attempts() {
-    return jdbc.queryForObject(
-        "SELECT attempts FROM outbox WHERE idempotency_key = ?",
-        Integer.class,
-        MESSAGE.idempotencyKey());
+    return Optional.ofNullable(
+            jdbc.query(
+                "SELECT attempts FROM outbox WHERE idempotency_key = ?",
+                rs -> rs.next() ? rs.getInt("attempts") : null,
+                MESSAGE.idempotencyKey()))
+        .orElse(0);
   }
 
   @TestConfiguration
