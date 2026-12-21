@@ -6,7 +6,6 @@ import java.util.Map;
 import java.util.Optional;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -24,32 +23,23 @@ public class IntakeApplicationService {
   private final EvaluationApplicationService evaluationApplicationService;
   private final ApplicationService applicationService;
   private final IntakeIdempotencyStore idempotencyStore;
-  private final OutboxStore outboxStore;
   private final JsonHasher hasher;
   private final ObjectMapper objectMapper;
   private final TransactionTemplate txTemplate;
-  private final String managersChatChannel;
-  private final String managersChatRecipient;
 
   public IntakeApplicationService(
       ApplicationService applicationService,
       IntakeIdempotencyStore idempotencyStore,
-      OutboxStore outboxStore,
       JsonHasher hasher,
       ObjectMapper objectMapper,
       PlatformTransactionManager txManager,
-      EvaluationApplicationService evaluationApplicationService,
-      @Value("${app.managers-chat.channel:}") String managersChatChannel,
-      @Value("${app.managers-chat.chat-id:}") String managersChatRecipient) {
+      EvaluationApplicationService evaluationApplicationService) {
     this.applicationService = applicationService;
     this.idempotencyStore = idempotencyStore;
-    this.outboxStore = outboxStore;
     this.hasher = hasher;
     this.objectMapper = objectMapper;
     this.txTemplate = new TransactionTemplate(txManager);
     this.evaluationApplicationService = evaluationApplicationService;
-    this.managersChatChannel = managersChatChannel;
-    this.managersChatRecipient = managersChatRecipient;
   }
 
   public record Result(Application application, boolean created) {}
@@ -97,15 +87,6 @@ public class IntakeApplicationService {
     evaluationApplicationService.restartEvaluation(application.id());
 
     idempotencyStore.save(key, hash, application.id());
-
-    if (managersChatRecipient != null && !managersChatRecipient.isBlank()) {
-      outboxStore.save(
-          "APPLICATION_CREATED",
-          managersChatChannel,
-          managersChatRecipient,
-          "Новая заявка №" + application.number(),
-          "intake:" + application.id() + ":created");
-    }
 
     return new Result(application, true);
   }

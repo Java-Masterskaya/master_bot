@@ -20,4 +20,9 @@ public final class TelegramMessengerCapabilities implements MessengerCapabilitie
   public boolean supportsIdempotency() {
     return false;
   }
+
+  @Override
+  public String escapeUserText(String text) {
+    return text;
+  }
 }

@@ -8,7 +8,6 @@ import java.util.Locale;
 import java.util.Optional;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.NonNull;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.application.application.ApplicationService;
@@ -38,7 +37,6 @@ public class DialogServiceImpl implements DialogService {
   private static final int APPLICATIONS_LIMIT = 5;
 
   private static final String DIALOG_MESSAGE = "DIALOG_MESSAGE";
-  private static final String APPLICATION_CREATED = "APPLICATION_CREATED";
 
   private final EvaluationApplicationService evaluationApplicationService;
   private final DialogStateStore stateStore;
@@ -47,8 +45,6 @@ public class DialogServiceImpl implements DialogService {
   private final ApplicationQuery applicationQuery;
   private final OutboxStore outboxStore;
   private final Clock clock;
-  private final String managersChannel;
-  private final String managersChatId;
   private final ChannelRegistry channelRegistry;
 
   public DialogServiceImpl(
@@ -59,9 +55,7 @@ public class DialogServiceImpl implements DialogService {
       EvaluationApplicationService evaluationApplicationService,
       ApplicationQuery applicationQuery,
       OutboxStore outboxStore,
-      Clock clock,
-      @Value("${app.managers-chat.channel:yandex360}") String managersChannel,
-      @Value("${app.managers-chat.chat-id:}") String managersChatId) {
+      Clock clock) {
 
     this.stateStore = stateStore;
     this.briefDialog = briefDialog;
@@ -70,8 +64,6 @@ public class DialogServiceImpl implements DialogService {
     this.applicationQuery = applicationQuery;
     this.outboxStore = outboxStore;
     this.clock = clock;
-    this.managersChannel = managersChannel;
-    this.managersChatId = managersChatId;
     this.channelRegistry = channelRegistry;
   }
 
@@ -244,11 +236,9 @@ public class DialogServiceImpl implements DialogService {
     DialogState resultingState = result.newState();
 
     if (result.intent().isPresent()) {
-      Application application = createApplication(event, result.intent().get());
+      createApplication(event, result.intent().get());
 
-      sendMessages(event, withApplicationNumber(result, application.number()), "submitted");
-
-      notifyManagers(application);
+      sendMessages(event, result.outgoingMessages(), "submitted");
 
       stateStore.delete(key);
       return;
@@ -270,47 +260,6 @@ public class DialogServiceImpl implements DialogService {
     evaluationApplicationService.restartEvaluation(application.id());
 
     return application;
-  }
-
-  private void notifyManagers(Application application) {
-    if (managersChatId == null || managersChatId.isBlank()) {
-      return;
-    }
-
-    outboxStore.save(
-        APPLICATION_CREATED,
-        managersChannel,
-        managersChatId,
-        "Новая заявка №" + application.number(),
-        "dialog:application:" + application.id() + ":created");
-  }
-
-  private List<OutgoingMessage> withApplicationNumber(DialogResult result, long applicationNumber) {
-
-    List<OutgoingMessage> messages = result.outgoingMessages();
-
-    if (messages.isEmpty()) {
-      return List.of(
-          new OutgoingMessage(
-              result.newState().target(),
-              "Бриф отправлен. Номер вашей заявки: №" + applicationNumber,
-              List.of(),
-              null));
-    }
-
-    int lastIndex = messages.size() - 1;
-    OutgoingMessage last = messages.get(lastIndex);
-
-    java.util.ArrayList<OutgoingMessage> updated = new java.util.ArrayList<>(messages);
-    updated.set(
-        lastIndex,
-        new OutgoingMessage(
-            last.target(),
-            "Бриф отправлен. Номер вашей заявки: №" + applicationNumber,
-            last.buttons(),
-            last.idempotencyKey()));
-
-    return List.copyOf(updated);
   }
 
   private void sendMessages(IncomingEvent event, List<OutgoingMessage> messages, String suffix) {

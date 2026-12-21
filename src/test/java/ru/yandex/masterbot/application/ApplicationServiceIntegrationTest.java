@@ -7,6 +7,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.doAnswer;
+import static org.mockito.Mockito.when;
 
 import jakarta.persistence.OptimisticLockException;
 import java.util.List;
@@ -22,20 +23,24 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import ru.yandex.masterbot.adapter.persistence.entity.ApplicationEntity;
 import ru.yandex.masterbot.adapter.persistence.mapper.ApplicationMapper;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
 import ru.yandex.masterbot.adapter.persistence.repository.StatusHistoryJpaRepository;
 import ru.yandex.masterbot.application.application.ApplicationService;
+import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.ApplicationStatus;
 import ru.yandex.masterbot.domain.IllegalStatusTransitionException;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.requester.Requester;
 import ru.yandex.masterbot.test.AbstractIntegrationTest;
+import ru.yandex.masterbot.testing.FakeMessenger;
 
 class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
+  @MockitoBean private ChannelRegistry notificationChannels;
 
   @Autowired private ApplicationService applicationService;
 
@@ -47,6 +52,8 @@ class ApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 
   @BeforeEach
   void cleanDatabase() {
+    when(notificationChannels.capabilities(any()))
+        .thenAnswer(invocation -> new FakeMessenger(invocation.getArgument(0)));
     historyRepository.deleteAll();
     applicationRepository.deleteAll();
   }
