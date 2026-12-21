@@ -9,6 +9,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.yandex.masterbot.application.outbox.OutboxHandler.DeliveryDeferredException;
 import ru.yandex.masterbot.application.outbox.OutboxHandler.DeliveryException;
 import ru.yandex.masterbot.port.SendFailureKind;
 
@@ -18,6 +19,7 @@ public class OutboxRelay {
 
   private static final int BATCH_SIZE = 10;
   private static final int MAX_ATTEMPTS = 5;
+  private static final long DEFERRED_RETRY_DELAY_MILLIS = 30_000;
 
   private final OutboxStore store;
   private final Map<String, OutboxHandler> handlers;
@@ -48,6 +50,10 @@ public class OutboxRelay {
       int attempts = event.attempts() + 1;
       try {
         handlers.get(event.type()).deliver(event);
+      } catch (DeliveryDeferredException e) {
+        store.update(
+            event.id(), "PENDING", event.attempts(), DEFERRED_RETRY_DELAY_MILLIS, e.getMessage());
+        continue;
       } catch (DeliveryException e) {
         recordFailure(event, attempts, e.kind(), e.getMessage());
         continue;

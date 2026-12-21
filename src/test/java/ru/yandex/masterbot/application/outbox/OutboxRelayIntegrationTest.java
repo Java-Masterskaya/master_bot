@@ -5,10 +5,12 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Optional;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
@@ -20,6 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
@@ -46,6 +49,17 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
   @Autowired private OutboxRelay relay;
   @Autowired private OutboxWriter writer;
   @MockitoBean private MessengerSender sender;
+  @MockitoBean private ChannelRegistry registry;
+
+  @BeforeEach
+  void configureChannel() {
+    when(registry.sender(Channel.YANDEX360)).thenReturn(sender);
+    when(registry.classifier(Channel.YANDEX360))
+        .thenReturn(error ->
+            "temporary".equals(error.getMessage())
+                ? SendFailureKind.TRANSIENT
+                : SendFailureKind.PERMANENT);
+  }
 
   @Test
   void retriesTransientFailureAndSendsAfterRecovery() throws Exception {
@@ -114,15 +128,8 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
   @TestConfiguration
   static class Handlers {
     @Bean
-    OutboxHandler testHandler(MessengerSender sender, ObjectMapper mapper) {
-      return new OutboxMessageHandler(
-          EVENT,
-          sender,
-          error ->
-              "temporary".equals(error.getMessage())
-                  ? SendFailureKind.TRANSIENT
-                  : SendFailureKind.PERMANENT,
-          mapper);
+    OutboxHandler testHandler(ChannelRegistry registry, ObjectMapper mapper) {
+      return new OutboxMessageHandler(EVENT, registry, mapper);
     }
   }
 }
