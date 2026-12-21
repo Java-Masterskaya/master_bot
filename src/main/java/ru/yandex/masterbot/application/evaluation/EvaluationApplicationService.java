@@ -11,6 +11,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.application.evaluation.exception.ApplicationNotFoundException;
 import ru.yandex.masterbot.application.evaluation.exception.EvaluationAlreadyRunningException;
+import ru.yandex.masterbot.application.evaluation.exception.EvaluationDisabledException;
 import ru.yandex.masterbot.application.evaluation.model.ApplicationEvaluationData;
 import ru.yandex.masterbot.application.outbox.OutboxWriter;
 import ru.yandex.masterbot.config.AppProperties;
@@ -43,17 +44,14 @@ public class EvaluationApplicationService {
    */
   @Transactional
   public void restartEvaluation(UUID applicationId) {
-    if (!appProperties.evaluation().enabled()) {
-      return;
-    }
 
     ApplicationEvaluationData application =
         applicationRepository
             .findById(applicationId)
             .orElseThrow(() -> new ApplicationNotFoundException(applicationId));
 
-    if (evaluationJobRepository.existsByApplicationIdAndStatusIn(applicationId, ACTIVE_STATUSES)) {
-      throw new EvaluationAlreadyRunningException(applicationId);
+    if (!appProperties.evaluation().enabled()) {
+      throw new EvaluationDisabledException();
     }
 
     Instant now = clock.instant();

@@ -26,6 +26,7 @@ import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.application.intake.OutboxStore;
+import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Channel;
@@ -42,6 +43,7 @@ import ru.yandex.masterbot.port.MessengerCapabilities;
 class DialogServiceImplTest {
 
   @Mock private EvaluationApplicationService evaluationApplicationService;
+  @Mock private AppProperties appProperties;
   private final ChannelRegistry channelRegistry = mock(ChannelRegistry.class);
 
   private static final Instant NOW = Instant.parse("2026-12-07T12:00:00Z");
@@ -101,6 +103,7 @@ class DialogServiceImplTest {
             briefDialog,
             applicationService,
             evaluationApplicationService,
+            appProperties,
             applicationQuery,
             outboxStore,
             CLOCK);
@@ -252,6 +255,7 @@ class DialogServiceImplTest {
   @Test
   void submitsApplicationWithoutWritingReplacedNotifications() {
     when(stateStore.find(KEY)).thenReturn(Optional.of(completedReviewState()));
+    when(appProperties.evaluation()).thenReturn(new AppProperties.Evaluation(true));
 
     Application application = Application.create(UUID.randomUUID(), 42, "DIALOG");
     when(applicationService.create(any(), eq("DIALOG"), any())).thenReturn(application);
