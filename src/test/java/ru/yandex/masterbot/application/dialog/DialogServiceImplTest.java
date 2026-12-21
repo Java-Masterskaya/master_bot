@@ -24,6 +24,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
+import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.application.intake.OutboxStore;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.BriefField;
@@ -40,6 +41,7 @@ import ru.yandex.masterbot.port.MessengerCapabilities;
 @ExtendWith(MockitoExtension.class)
 class DialogServiceImplTest {
 
+  @Mock private EvaluationApplicationService evaluationApplicationService;
   private final ChannelRegistry channelRegistry = mock(ChannelRegistry.class);
 
   private static final Instant NOW = Instant.parse("2026-12-07T12:00:00Z");
@@ -93,6 +95,7 @@ class DialogServiceImplTest {
             stateStore,
             briefDialog,
             applicationService,
+            evaluationApplicationService,
             applicationQuery,
             outboxStore,
             CLOCK,
@@ -284,6 +287,8 @@ class DialogServiceImplTest {
             anyList(),
             anyString());
 
+    verify(evaluationApplicationService).restartEvaluation(application.id());
+
     assertTrue(responseCaptor.getValue().contains("№42"));
   }
 
@@ -295,6 +300,7 @@ class DialogServiceImplTest {
             stateStore,
             briefDialog,
             applicationService,
+            evaluationApplicationService,
             applicationQuery,
             outboxStore,
             CLOCK,
@@ -322,7 +328,12 @@ class DialogServiceImplTest {
 
     service.onEvent(event);
 
-    verifyNoInteractions(stateStore, applicationService, applicationQuery, outboxStore);
+    verifyNoInteractions(
+        stateStore,
+        applicationService,
+        evaluationApplicationService,
+        applicationQuery,
+        outboxStore);
   }
 
   private DialogState completedReviewState() {

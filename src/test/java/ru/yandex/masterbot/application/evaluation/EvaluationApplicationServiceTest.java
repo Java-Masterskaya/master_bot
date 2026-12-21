@@ -13,7 +13,6 @@ import static org.mockito.Mockito.when;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -29,6 +28,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import ru.yandex.masterbot.application.evaluation.exception.ApplicationNotFoundException;
 import ru.yandex.masterbot.application.evaluation.exception.EvaluationAlreadyRunningException;
 import ru.yandex.masterbot.application.evaluation.model.ApplicationEvaluationData;
+import ru.yandex.masterbot.application.outbox.OutboxWriter;
+import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.domain.evaluation.EvaluationJobStatus;
 import ru.yandex.masterbot.port.out.ApplicationEvaluationDataRepository;
 import ru.yandex.masterbot.port.out.EvaluationJobRepository;
@@ -42,6 +43,10 @@ class EvaluationApplicationServiceTest {
 
   @Mock private ApplicationEvaluationDataRepository applicationRepository;
 
+  @Mock private OutboxWriter outboxWriter;
+
+  @Mock private AppProperties appProperties;
+
   private EvaluationApplicationService service;
 
   private final UUID applicationId = UUID.randomUUID();
@@ -50,10 +55,13 @@ class EvaluationApplicationServiceTest {
 
   @BeforeEach
   void setUp() {
-    clock = Clock.fixed(NOW, ZoneOffset.UTC);
+    clock = Clock.fixed(NOW, java.time.ZoneOffset.UTC);
+
+    when(appProperties.evaluation()).thenReturn(new AppProperties.Evaluation(true));
 
     service =
-        new EvaluationApplicationService(evaluationJobRepository, applicationRepository, clock);
+        new EvaluationApplicationService(
+            evaluationJobRepository, applicationRepository, outboxWriter, appProperties, clock);
   }
 
   @Test
@@ -93,6 +101,14 @@ class EvaluationApplicationServiceTest {
     assertEquals(savedJob.id(), savedJob.requestPayload().jobId());
     assertEquals(applicationId, savedJob.requestPayload().applicationId());
     assertNotNull(savedJob.requestPayload().text());
+
+    assertEquals(false, savedJob.requestPayload().text().contains("Иван Иванов"));
+
+    verify(outboxWriter)
+        .enqueuePayload(
+            eq("evaluation.requested"),
+            any(EvaluationRequest.class),
+            eq("evaluation.requested:" + savedJob.id()));
   }
 
   @Test
@@ -141,6 +157,16 @@ class EvaluationApplicationServiceTest {
 
     // Assert
     verifyNoInteractions(evaluationJobRepository);
+  }
+
+  @Test
+  @DisplayName("Не создаёт задание, если оценка отключена")
+  void shouldSkipEvaluationWhenDisabled() {
+    when(appProperties.evaluation()).thenReturn(new AppProperties.Evaluation(false));
+
+    service.restartEvaluation(applicationId);
+
+    verifyNoInteractions(applicationRepository, evaluationJobRepository, outboxWriter);
   }
 
   private ApplicationEvaluationData createApplication() {
