@@ -30,7 +30,9 @@ services:
       retries: 10
 
   app:
-    build: .
+    build:
+      context: .
+      dockerfile: Dockerfile
     environment:
       DB_URL: jdbc:postgresql://db:5432/master-bot?currentSchema=db
       DB_USER: ${DB_USER:-dbuser}
