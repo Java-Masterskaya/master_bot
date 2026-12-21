@@ -28,6 +28,7 @@ import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationListItemResponse;
 import ru.yandex.masterbot.adapter.http.admin.dto.ApplicationListResponse;
 import ru.yandex.masterbot.adapter.http.admin.dto.TransitionRequest;
 import ru.yandex.masterbot.application.admin.ApplicationListService;
+import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 
 /** HTTP-контроллер административных операций с заявками. */
@@ -38,11 +39,15 @@ public class ApplicationController {
 
   private final ApplicationDetailsQuery applicationDetails;
   private final ApplicationListService applicationListService;
+  private final EvaluationApplicationService evaluationApplicationService;
 
   public ApplicationController(
-      ApplicationDetailsQuery applicationDetails, ApplicationListService applicationListService) {
+      ApplicationDetailsQuery applicationDetails,
+      ApplicationListService applicationListService,
+      EvaluationApplicationService evaluationApplicationService) {
     this.applicationDetails = applicationDetails;
     this.applicationListService = applicationListService;
+    this.evaluationApplicationService = evaluationApplicationService;
   }
 
   @GetMapping("/{id}")
@@ -195,15 +200,13 @@ public class ApplicationController {
     @ApiResponse(
         responseCode = "409",
         description = "Для заявки уже выполняется оценка",
-        content = @Content),
-    @ApiResponse(
-        responseCode = "501",
-        description = "Заглушка: реализация бизнес-логики ещё не выполнена",
         content = @Content)
   })
   public ResponseEntity<Void> restartEvaluation(
       @Parameter(description = "UUID заявки", in = ParameterIn.PATH) @PathVariable UUID id) {
 
-    return ResponseEntity.status(HttpStatus.NOT_IMPLEMENTED).build();
+    evaluationApplicationService.restartEvaluation(id);
+
+    return ResponseEntity.accepted().build();
   }
 }

@@ -22,6 +22,7 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import ru.yandex.masterbot.adapter.http.error.GlobalExceptionHandler;
 import ru.yandex.masterbot.application.admin.ApplicationListService;
+import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.config.SecurityConfig;
 import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 import ru.yandex.masterbot.port.ApplicationListQuery;
@@ -38,6 +39,8 @@ class ApplicationControllerTest {
 
   @Autowired private MockMvc mockMvc;
   @MockitoBean private ApplicationDetailsQuery applicationDetails;
+
+  @MockitoBean private EvaluationApplicationService evaluationApplicationService;
 
   @Test
   void getApplicationsReturnsPage() throws Exception {
@@ -142,12 +145,16 @@ class ApplicationControllerTest {
   }
 
   @Test
-  void restartEvaluationReturnsNotImplemented() throws Exception {
+  void restartEvaluationReturnsAccepted() throws Exception {
+    UUID applicationId = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
+
     mockMvc
         .perform(
-            post("/api/v1/applications/550e8400-e29b-41d4-a716-446655440000/evaluations")
+            post("/api/v1/applications/" + applicationId + "/evaluations")
                 .header("Authorization", "Bearer " + ADMIN_TOKEN))
-        .andExpect(status().isNotImplemented());
+        .andExpect(status().isAccepted());
+
+    verify(evaluationApplicationService).restartEvaluation(applicationId);
   }
 
   @Test
