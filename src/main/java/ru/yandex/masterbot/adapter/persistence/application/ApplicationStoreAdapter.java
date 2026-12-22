@@ -80,6 +80,9 @@ public class ApplicationStoreAdapter implements ApplicationStore {
         historyRepository.findByApplicationIdInOrderByCreatedAtAsc(List.of(id));
 
     Application application = mapper.toDomain(entity, history);
+    if (application.status() == target) {
+      return application;
+    }
 
     Instant now = Instant.now();
 
