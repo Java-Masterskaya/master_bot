@@ -15,16 +15,22 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.WebMvcTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.dao.OptimisticLockingFailureException;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import ru.yandex.masterbot.adapter.http.error.GlobalExceptionHandler;
 import ru.yandex.masterbot.application.admin.ApplicationListService;
+import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.application.evaluation.exception.ApplicationNotFoundException;
 import ru.yandex.masterbot.application.evaluation.exception.EvaluationDisabledException;
 import ru.yandex.masterbot.config.SecurityConfig;
+import ru.yandex.masterbot.domain.Application;
+import ru.yandex.masterbot.domain.ApplicationStatus;
+import ru.yandex.masterbot.domain.IllegalStatusTransitionException;
 import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 import ru.yandex.masterbot.port.ApplicationListQuery;
 
@@ -37,8 +43,10 @@ class ApplicationControllerTest {
   @MockitoBean private ApplicationListService applicationListService;
 
   private static final String ADMIN_TOKEN = "admin-secret-token";
+  private static final UUID ID = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
 
   @Autowired private MockMvc mockMvc;
+  @MockitoBean private ApplicationService applicationService;
   @MockitoBean private ApplicationDetailsQuery applicationDetails;
 
   @MockitoBean private EvaluationApplicationService evaluationApplicationService;
@@ -108,21 +116,43 @@ class ApplicationControllerTest {
   }
 
   @Test
-  void transitionReturnsNotImplemented() throws Exception {
-    mockMvc
-        .perform(
-            post("/api/v1/applications/550e8400-e29b-41d4-a716-446655440000/transitions")
-                .header("Authorization", "Bearer " + ADMIN_TOKEN)
-                .header("X-Actor", "manager")
-                .contentType(MediaType.APPLICATION_JSON)
-                .content(
-                    """
-                    {
-                      "status": "IN_REVIEW",
-                      "comment": "Начали проверку заявки"
-                    }
-                    """))
-        .andExpect(status().isNotImplemented());
+  void transitionReturnsStatusAndVersion() throws Exception {
+    when(applicationService.transition(ID, ApplicationStatus.IN_REVIEW, "manager", null))
+        .thenReturn(Application.restore(ID, 1, "LANDING", ApplicationStatus.IN_REVIEW, 1, null));
+    transition("IN_REVIEW")
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.id").value(ID.toString()))
+        .andExpect(jsonPath("$.status").value("IN_REVIEW"))
+        .andExpect(jsonPath("$.version").value(1));
+  }
+
+  @Test
+  void versionConflictReturns409() throws Exception {
+    when(applicationService.transition(ID, ApplicationStatus.IN_REVIEW, "manager", null))
+        .thenThrow(new OptimisticLockingFailureException("conflict"));
+    transition("IN_REVIEW")
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.status").value(409));
+  }
+
+  @Test
+  void invalidTransitionReturns422() throws Exception {
+    when(applicationService.transition(ID, ApplicationStatus.ACCEPTED, "manager", null))
+        .thenThrow(
+            new IllegalStatusTransitionException(
+                ApplicationStatus.NEW, ApplicationStatus.ACCEPTED));
+    transition("ACCEPTED")
+        .andExpect(status().isUnprocessableEntity())
+        .andExpect(jsonPath("$.status").value(422));
+  }
+
+  private ResultActions transition(String status) throws Exception {
+    return mockMvc.perform(
+        post("/api/v1/applications/{id}/transitions", ID)
+            .header("Authorization", "Bearer " + ADMIN_TOKEN)
+            .header("X-Actor", "manager")
+            .contentType(MediaType.APPLICATION_JSON)
+            .content("{\"status\":\"%s\"}".formatted(status)));
   }
 
   @Test
@@ -131,6 +161,7 @@ class ApplicationControllerTest {
         .perform(
             post("/api/v1/applications/550e8400-e29b-41d4-a716-446655440000/transitions")
                 .header("Authorization", "Bearer " + ADMIN_TOKEN)
+                .header("X-Actor", "manager")
                 .contentType(MediaType.APPLICATION_JSON)
                 .content(
                     """

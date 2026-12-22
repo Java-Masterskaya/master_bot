@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://masterbot.yandex/contracts/eval/eval.results.v1.json",
   "title": "EvalResult",
-  "description": "Результат оценки. Публикуется Python-оценщиком в subject eval.results.v1. Nats-Msg-Id = jobId.",
+  "description": "Результат оценки. Публикуется Python-оценщиком в subject eval.results.v1. Nats-Msg-Id = result:<jobId>.",
   "type": "object",
   "additionalProperties": false,
   "required": [

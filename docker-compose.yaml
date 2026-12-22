@@ -67,8 +67,11 @@ services:
 
   evaluator:
     build: ./evaluator
+    stop_grace_period: 30s
     environment:
       KODIK_API_KEY: ${KODIK_API_KEY:-}
+      NATS_URL: ${EVALUATOR_NATS_URL:-}
+      EVALUATOR_PARALLELISM: ${EVALUATOR_PARALLELISM:-1}
     ports:
       - "127.0.0.1:8000:8000"
 

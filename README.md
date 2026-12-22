@@ -60,6 +60,12 @@ curl http://localhost:8000/healthz
 # {"status":"ok"}
 ```
 
+Для обработки очереди укажите `EVALUATOR_NATS_URL=nats://nats:4222` в `.env`
+и запустите `docker compose up --build nats app evaluator`. Java-приложение
+создаёт стрим `EVAL`. Оценщик подключает durable-консьюмер `evaluator`,
+а `/healthz` возвращает 503, пока очередь недоступна.
+`EVALUATOR_PARALLELISM` задаёт число одновременных оценок (по умолчанию 1).
+
 При необходимости укажите `KODIK_API_KEY` в локальном `.env`. Compose передаёт
 его только контейнеру оценщика. Для проверки `/healthz` ключ не требуется.
 

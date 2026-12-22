@@ -11,7 +11,7 @@
 | Storage| File|
 | Retention| Limits (MaxAge = 7d)|
 | Duplicate window| 10 минут |
-| Nats-Msg-Id|`jobId` (UUID) для обоих subject|
+| Nats-Msg-Id| `jobId` для запросов, `result:<jobId>` для результатов |
 
 ### Durable consumers
 
@@ -50,7 +50,8 @@ Java ──[tx]──▶ outbox ──[worker]──▶ JetStream (EVAL)
 ## Гарантии
 
 - **At-least-once** на обоих переходах: outbox → JetStream и JetStream → consumer.
-- **Дедупликация публикации** — JetStream по `Nats-Msg-Id = jobId` в окне 10 мин.
+- **Дедупликация публикации** — JetStream проверяет `Nats-Msg-Id` во всём стриме.
+  Префикс `result:` отделяет результат от исходного запроса с тем же `jobId`.
 - **Дедупликация результатов в Java** — уникальный ключ `evaluation_results.job_id`
   (PK по `job_id` в V1) + проверка статуса `evaluation_jobs` перед записью.
 - **Idempotency на стороне Python** — повторная обработка того же `jobId` должна
