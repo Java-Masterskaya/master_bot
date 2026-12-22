@@ -23,7 +23,7 @@ public class NatsConfig {
             .maxReconnects(-1)
             .reconnectWait(Duration.ofSeconds(5))
             .build();
-    return Nats.connect(options);
+    return Nats.connectReconnectOnConnect(options);
   }
 
   @Bean

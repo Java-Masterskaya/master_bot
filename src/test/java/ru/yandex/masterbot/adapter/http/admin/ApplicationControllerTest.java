@@ -1,8 +1,7 @@
 package ru.yandex.masterbot.adapter.http.admin;
 
 import static org.mockito.ArgumentMatchers.eq;
-import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
@@ -23,6 +22,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import ru.yandex.masterbot.adapter.http.error.GlobalExceptionHandler;
 import ru.yandex.masterbot.application.admin.ApplicationListService;
 import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
+import ru.yandex.masterbot.application.evaluation.exception.ApplicationNotFoundException;
+import ru.yandex.masterbot.application.evaluation.exception.EvaluationDisabledException;
 import ru.yandex.masterbot.config.SecurityConfig;
 import ru.yandex.masterbot.port.ApplicationDetailsQuery;
 import ru.yandex.masterbot.port.ApplicationListQuery;
@@ -166,5 +167,38 @@ class ApplicationControllerTest {
         .andExpect(status().isNotFound())
         .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_PROBLEM_JSON))
         .andExpect(jsonPath("$.status").value(404));
+  }
+
+  @Test
+  void restartEvaluationReturnsNotFoundWhenApplicationDoesNotExist() throws Exception {
+    UUID applicationId = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
+
+    doThrow(new ApplicationNotFoundException(applicationId))
+        .when(evaluationApplicationService)
+        .restartEvaluation(applicationId);
+
+    mockMvc
+        .perform(
+            post("/api/v1/applications/" + applicationId + "/evaluations")
+                .header("Authorization", "Bearer " + ADMIN_TOKEN))
+        .andExpect(status().isNotFound())
+        .andExpect(jsonPath("$.status").value(404));
+  }
+
+  @Test
+  void restartEvaluationReturnsConflictWhenEvaluationDisabled() throws Exception {
+    UUID applicationId = UUID.fromString("550e8400-e29b-41d4-a716-446655440000");
+
+    doThrow(new EvaluationDisabledException())
+        .when(evaluationApplicationService)
+        .restartEvaluation(applicationId);
+
+    mockMvc
+        .perform(
+            post("/api/v1/applications/" + applicationId + "/evaluations")
+                .header("Authorization", "Bearer " + ADMIN_TOKEN))
+        .andExpect(status().isConflict())
+        .andExpect(jsonPath("$.status").value(409))
+        .andExpect(jsonPath("$.title").value("Evaluation disabled"));
   }
 }

@@ -9,6 +9,7 @@ import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -123,6 +124,40 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
                 rs -> rs.next() ? rs.getInt("attempts") : null,
                 MESSAGE.idempotencyKey()))
         .orElse(0);
+  }
+
+  @Test
+  void storesPayloadEventWithoutMessengerFieldsAndPreventsDuplicates() {
+    Map<String, Object> payload =
+        Map.of(
+            "schemaVersion", "1.0",
+            "jobId", "00000000-0000-0000-0000-000000000001",
+            "applicationId", "00000000-0000-0000-0000-000000000002",
+            "text", "Описание проекта");
+
+    assertThat(writer.enqueuePayload("TEST_PAYLOAD", payload, "test-payload")).isTrue();
+    assertThat(writer.enqueuePayload("TEST_PAYLOAD", payload, "test-payload")).isFalse();
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT payload ->> 'jobId' FROM outbox WHERE idempotency_key = ?",
+                String.class,
+                "test-payload"))
+        .isEqualTo("00000000-0000-0000-0000-000000000001");
+
+    assertThat(
+            jdbc.queryForObject(
+                """
+                SELECT channel IS NULL
+                   AND recipient IS NULL
+                   AND text IS NULL
+                   AND jsonb_typeof(payload) = 'object'
+                FROM outbox
+                WHERE idempotency_key = ?
+                """,
+                Boolean.class,
+                "test-payload"))
+        .isTrue();
   }
 
   @TestConfiguration

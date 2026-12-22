@@ -163,7 +163,7 @@ public class ApplicationController {
     @ApiResponse(responseCode = "404", description = "Заявка не найдена", content = @Content),
     @ApiResponse(
         responseCode = "409",
-        description = "Конфликт версий при конкурентном изменении",
+        description = "Оценка отключена или для заявки уже выполняется оценка",
         content = @Content),
     @ApiResponse(
         responseCode = "422",

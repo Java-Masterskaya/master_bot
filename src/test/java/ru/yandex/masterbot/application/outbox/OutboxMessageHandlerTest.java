@@ -70,7 +70,7 @@ class OutboxMessageHandlerTest {
 
   private static OutboxEvent createEvent(String channel, String buttons) {
     return new OutboxEvent(
-        UUID.randomUUID(), "DIALOG_MESSAGE", channel, "chat", "text", buttons, "test-key", 0);
+        UUID.randomUUID(), "DIALOG_MESSAGE", channel, "chat", "text", buttons, "test-key", 0, null);
   }
 
   private record TestAdapter(

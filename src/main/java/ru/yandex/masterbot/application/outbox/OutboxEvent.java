@@ -11,4 +11,5 @@ public record OutboxEvent(
     String text,
     String buttonsJson,
     String idempotencyKey,
-    int attempts) {}
+    int attempts,
+    String payloadJson) {}
