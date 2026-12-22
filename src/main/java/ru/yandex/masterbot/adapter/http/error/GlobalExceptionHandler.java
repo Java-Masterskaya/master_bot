@@ -12,6 +12,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import ru.yandex.masterbot.application.admin.InvalidApplicationListRequestException;
 import ru.yandex.masterbot.application.evaluation.exception.ApplicationNotFoundException;
 import ru.yandex.masterbot.application.evaluation.exception.EvaluationAlreadyRunningException;
+import ru.yandex.masterbot.application.evaluation.exception.EvaluationDisabledException;
 import ru.yandex.masterbot.application.intake.IdempotencyConflictException;
 import ru.yandex.masterbot.config.PayloadTooLargeException;
 
@@ -119,6 +120,15 @@ public class GlobalExceptionHandler {
         ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
     problem.setTitle("Evaluation already running");
 
+    return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
+  }
+
+  @ExceptionHandler(EvaluationDisabledException.class)
+  public ResponseEntity<ProblemDetail> handleEvaluationDisabled(
+      EvaluationDisabledException exception) {
+    ProblemDetail problem =
+        ProblemDetail.forStatusAndDetail(HttpStatus.CONFLICT, exception.getMessage());
+    problem.setTitle("Evaluation disabled");
     return ResponseEntity.status(HttpStatus.CONFLICT).body(problem);
   }
 }

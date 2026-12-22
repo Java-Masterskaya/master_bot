@@ -21,6 +21,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import ru.yandex.masterbot.adapter.persistence.entity.EvaluationJobEntity;
 import ru.yandex.masterbot.adapter.persistence.repository.ApplicationJpaRepository;
@@ -40,6 +41,7 @@ import ru.yandex.masterbot.test.AbstractIntegrationTest;
  *
  * <p>Проверяют создание заданий и защиту от конкурентного запуска на уровне PostgreSQL.
  */
+@TestPropertySource(properties = "app.evaluation.enabled=true")
 class EvaluationApplicationServiceIntegrationTest extends AbstractIntegrationTest {
 
   @Autowired private EvaluationApplicationService evaluationService;
@@ -58,6 +60,9 @@ class EvaluationApplicationServiceIntegrationTest extends AbstractIntegrationTes
 
   @BeforeEach
   void cleanDatabase() {
+
+    jdbc.sql("DELETE FROM outbox WHERE event_type = 'evaluation.requested'").update();
+
     // Сначала удаляем задания, ссылающиеся на заявки.
     evaluationRepository.deleteAll();
 

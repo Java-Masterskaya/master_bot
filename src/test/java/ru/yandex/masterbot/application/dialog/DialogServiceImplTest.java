@@ -15,6 +15,7 @@ import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -23,7 +24,10 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
+import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.application.intake.OutboxStore;
+import ru.yandex.masterbot.config.AppProperties;
+import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.ChannelUserRef;
@@ -38,6 +42,8 @@ import ru.yandex.masterbot.port.MessengerCapabilities;
 @ExtendWith(MockitoExtension.class)
 class DialogServiceImplTest {
 
+  @Mock private EvaluationApplicationService evaluationApplicationService;
+  @Mock private AppProperties appProperties;
   private final ChannelRegistry channelRegistry = mock(ChannelRegistry.class);
 
   private static final Instant NOW = Instant.parse("2026-12-07T12:00:00Z");
@@ -96,6 +102,8 @@ class DialogServiceImplTest {
             stateStore,
             briefDialog,
             applicationService,
+            evaluationApplicationService,
+            appProperties,
             applicationQuery,
             outboxStore,
             CLOCK);
@@ -247,9 +255,16 @@ class DialogServiceImplTest {
   @Test
   void submitsApplicationWithoutWritingReplacedNotifications() {
     when(stateStore.find(KEY)).thenReturn(Optional.of(completedReviewState()));
+    when(appProperties.evaluation()).thenReturn(new AppProperties.Evaluation(true));
+
+    Application application = Application.create(UUID.randomUUID(), 42, "DIALOG");
+    when(applicationService.create(any(), eq("DIALOG"), any())).thenReturn(application);
+
     service.onEvent(button("update-submit", "submit", "v7"));
+
     verify(applicationService).create(any(), eq("DIALOG"), any());
     verify(stateStore).delete(KEY);
+    verify(evaluationApplicationService).restartEvaluation(application.id());
     verifyNoInteractions(outboxStore);
   }
 
@@ -262,7 +277,12 @@ class DialogServiceImplTest {
 
     service.onEvent(event);
 
-    verifyNoInteractions(stateStore, applicationService, applicationQuery, outboxStore);
+    verifyNoInteractions(
+        stateStore,
+        applicationService,
+        evaluationApplicationService,
+        applicationQuery,
+        outboxStore);
   }
 
   private DialogState completedReviewState() {

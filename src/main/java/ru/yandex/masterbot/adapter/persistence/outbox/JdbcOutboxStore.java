@@ -27,8 +27,14 @@ public class JdbcOutboxStore implements OutboxStore {
       String idempotencyKey) {
     return jdbc.sql(
                 """
-                INSERT INTO outbox (event_type, channel, recipient, text, buttons, idempotency_key)
-                VALUES (:type, :channel, :recipient, :text, CAST(:buttons AS jsonb), :key)
+                INSERT INTO outbox (
+                    event_type, channel, recipient, text, buttons,
+                    idempotency_key
+                )
+                VALUES (
+                    :type, :channel, :recipient, :text,
+                    CAST(:buttons AS jsonb), :key
+                )
                 ON CONFLICT (idempotency_key) DO NOTHING
                 """)
             .param("type", type)
@@ -42,15 +48,38 @@ public class JdbcOutboxStore implements OutboxStore {
   }
 
   @Override
+  public boolean insertPayload(String type, String payloadJson, String idempotencyKey) {
+    return jdbc.sql(
+                """
+                INSERT INTO outbox (
+                    event_type, payload, idempotency_key
+                )
+                VALUES (
+                    :type, CAST(:payload AS jsonb), :key
+                )
+                ON CONFLICT (idempotency_key) DO NOTHING
+                """)
+            .param("type", type)
+            .param("payload", payloadJson)
+            .param("key", idempotencyKey)
+            .update()
+        == 1;
+  }
+
+  @Override
   public List<OutboxEvent> lockReady(Set<String> types, int limit) {
     return jdbc.sql(
             """
-            SELECT id, event_type, channel, recipient, text, buttons, idempotency_key, attempts
+            SELECT
+                id, event_type, channel, recipient, text, buttons,
+                idempotency_key, attempts, payload
             FROM outbox
-            WHERE status = 'PENDING' AND next_attempt_at <= statement_timestamp()
+            WHERE status = 'PENDING'
+              AND next_attempt_at <= statement_timestamp()
               AND event_type IN (:types)
             ORDER BY next_attempt_at, created_at, id
-            LIMIT :limit FOR UPDATE SKIP LOCKED
+            LIMIT :limit
+            FOR UPDATE SKIP LOCKED
             """)
         .param("types", types)
         .param("limit", limit)
@@ -63,7 +92,8 @@ public class JdbcOutboxStore implements OutboxStore {
                 rs.getString("text"),
                 rs.getString("buttons"),
                 rs.getString("idempotency_key"),
-                rs.getInt("attempts")))
+                rs.getInt("attempts"),
+                rs.getString("payload")))
         .list();
   }
 

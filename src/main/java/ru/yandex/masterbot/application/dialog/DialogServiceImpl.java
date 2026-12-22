@@ -12,7 +12,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.application.application.ApplicationService;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
+import ru.yandex.masterbot.application.evaluation.EvaluationApplicationService;
 import ru.yandex.masterbot.application.intake.OutboxStore;
+import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.Channel;
@@ -37,6 +39,7 @@ public class DialogServiceImpl implements DialogService {
 
   private static final String DIALOG_MESSAGE = "DIALOG_MESSAGE";
 
+  private final EvaluationApplicationService evaluationApplicationService;
   private final DialogStateStore stateStore;
   private final BriefDialog briefDialog;
   private final ApplicationService applicationService;
@@ -44,12 +47,15 @@ public class DialogServiceImpl implements DialogService {
   private final OutboxStore outboxStore;
   private final Clock clock;
   private final ChannelRegistry channelRegistry;
+  private final AppProperties appProperties;
 
   public DialogServiceImpl(
       ChannelRegistry channelRegistry,
       DialogStateStore stateStore,
       BriefDialog briefDialog,
       ApplicationService applicationService,
+      EvaluationApplicationService evaluationApplicationService,
+      AppProperties appProperties,
       ApplicationQuery applicationQuery,
       OutboxStore outboxStore,
       Clock clock) {
@@ -57,6 +63,8 @@ public class DialogServiceImpl implements DialogService {
     this.stateStore = stateStore;
     this.briefDialog = briefDialog;
     this.applicationService = applicationService;
+    this.evaluationApplicationService = evaluationApplicationService;
+    this.appProperties = appProperties;
     this.applicationQuery = applicationQuery;
     this.outboxStore = outboxStore;
     this.clock = clock;
@@ -251,7 +259,13 @@ public class DialogServiceImpl implements DialogService {
   }
 
   private Application createApplication(IncomingEvent event, SubmitApplication intent) {
-    return applicationService.create(intent.brief(), "DIALOG", requester(event));
+    Application application = applicationService.create(intent.brief(), "DIALOG", requester(event));
+
+    if (appProperties.evaluation().enabled()) {
+      evaluationApplicationService.restartEvaluation(application.id());
+    }
+
+    return application;
   }
 
   private void sendMessages(IncomingEvent event, List<OutgoingMessage> messages, String suffix) {

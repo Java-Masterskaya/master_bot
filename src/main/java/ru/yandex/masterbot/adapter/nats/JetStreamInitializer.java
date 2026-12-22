@@ -12,6 +12,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.event.ApplicationReadyEvent;
 import org.springframework.context.event.EventListener;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.config.AppProperties;
 
@@ -22,6 +23,7 @@ public class JetStreamInitializer {
 
   private final JetStreamManagement jsm;
   private final AppProperties.Nats config;
+  private volatile boolean initialized;
 
   public JetStreamInitializer(JetStreamManagement jsm, AppProperties properties) {
     this.jsm = jsm;
@@ -29,12 +31,21 @@ public class JetStreamInitializer {
   }
 
   @EventListener(ApplicationReadyEvent.class)
+  @Scheduled(fixedDelayString = "${app.nats.initialization-retry-delay:5000}")
   public void init() {
+    if (initialized) {
+      return;
+    }
+
     try {
       ensureStream();
       ensureConsumer();
-    } catch (Exception e) {
-      throw new IllegalStateException("Failed to initialize NATS JetStream", e);
+      initialized = true;
+      log.info("NATS JetStream initialization completed");
+    } catch (Exception exception) {
+      log.warn(
+          "NATS JetStream is not ready; initialization will be retried: {}",
+          exception.getClass().getSimpleName());
     }
   }
 
