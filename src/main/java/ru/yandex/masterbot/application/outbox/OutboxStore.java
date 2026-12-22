@@ -15,6 +15,8 @@ public interface OutboxStore {
       String buttonsJson,
       String idempotencyKey);
 
+  boolean insertPayload(String type, String payloadJson, String idempotencyKey);
+
   List<OutboxEvent> lockReady(Set<String> types, int limit);
 
   void update(UUID id, String status, int attempts, long retryDelayMillis, String error);

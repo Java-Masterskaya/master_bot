@@ -11,7 +11,10 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.application.evaluation.exception.ApplicationNotFoundException;
 import ru.yandex.masterbot.application.evaluation.exception.EvaluationAlreadyRunningException;
+import ru.yandex.masterbot.application.evaluation.exception.EvaluationDisabledException;
 import ru.yandex.masterbot.application.evaluation.model.ApplicationEvaluationData;
+import ru.yandex.masterbot.application.outbox.OutboxWriter;
+import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.domain.evaluation.EvaluationJobStatus;
 import ru.yandex.masterbot.port.out.ApplicationEvaluationDataRepository;
 import ru.yandex.masterbot.port.out.EvaluationJobRepository;
@@ -22,7 +25,7 @@ import ru.yandex.masterbot.port.out.EvaluationJobRepository;
 public class EvaluationApplicationService {
 
   private static final String SCHEMA_VERSION = "1.0";
-
+  private static final String EVENT_TYPE = "evaluation.requested";
   private static final String ACTIVE_JOB_CONSTRAINT = "uq_evaluation_jobs_active_application";
 
   private static final Set<EvaluationJobStatus> ACTIVE_STATUSES =
@@ -30,24 +33,25 @@ public class EvaluationApplicationService {
 
   private final EvaluationJobRepository evaluationJobRepository;
   private final ApplicationEvaluationDataRepository applicationRepository;
+  private final OutboxWriter outboxWriter;
+  private final AppProperties appProperties;
   private final Clock clock;
 
   /**
    * Создаёт новое задание оценки для заявки.
    *
-   * @param applicationId идентификатор заявки
-   * @throws ApplicationNotFoundException если заявка не найдена
-   * @throws EvaluationAlreadyRunningException если уже есть активное задание
+   * <p>Если оценка отключена, задание и событие не создаются.
    */
   @Transactional
   public void restartEvaluation(UUID applicationId) {
+
     ApplicationEvaluationData application =
         applicationRepository
             .findById(applicationId)
             .orElseThrow(() -> new ApplicationNotFoundException(applicationId));
 
-    if (evaluationJobRepository.existsByApplicationIdAndStatusIn(applicationId, ACTIVE_STATUSES)) {
-      throw new EvaluationAlreadyRunningException(applicationId);
+    if (!appProperties.evaluation().enabled()) {
+      throw new EvaluationDisabledException();
     }
 
     Instant now = clock.instant();
@@ -69,6 +73,8 @@ public class EvaluationApplicationService {
 
     try {
       evaluationJobRepository.save(job);
+
+      outboxWriter.enqueuePayload(EVENT_TYPE, request, EVENT_TYPE + ":" + jobId);
     } catch (DataIntegrityViolationException exception) {
       if (isActiveJobConstraintViolation(exception)) {
         throw new EvaluationAlreadyRunningException(applicationId);
@@ -81,7 +87,8 @@ public class EvaluationApplicationService {
     return """
     Проект: %s
 
-    Организация-заказчик: %s
+    Организация-заказчик:
+    %s
 
     Описание продукта и решаемой задачи:
     %s
@@ -94,9 +101,6 @@ public class EvaluationApplicationService {
 
     Сроки и дедлайны:
     %s
-
-    Контакт заказчика:
-    %s
     """
         .formatted(
             valueOrEmpty(application.projectName()),
@@ -104,8 +108,7 @@ public class EvaluationApplicationService {
             valueOrEmpty(application.productDescription()),
             valueOrEmpty(application.expectedResultMvp()),
             valueOrEmpty(application.techStackRequirements()),
-            valueOrEmpty(application.deadlineText()),
-            valueOrEmpty(application.customerContact()))
+            valueOrEmpty(application.deadlineText()))
         .strip();
   }
 

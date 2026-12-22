@@ -7,7 +7,7 @@ import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
 
-/** Ставит сообщение в очередь в транзакции вызывающего сценария. */
+/** Ставит исходящие сообщения и события в очередь в транзакции вызывающего сценария. */
 @Service
 public class OutboxWriter {
 
@@ -21,10 +21,8 @@ public class OutboxWriter {
 
   @Transactional(propagation = Propagation.MANDATORY)
   public boolean enqueue(String eventType, OutgoingMessage message) {
-    String key = message.idempotencyKey();
-    if (key == null || key.isBlank()) {
-      throw new IllegalArgumentException("Outbox idempotency key is required");
-    }
+    String key = requireIdempotencyKey(message.idempotencyKey());
+
     try {
       return store.insert(
           eventType,
@@ -36,5 +34,23 @@ public class OutboxWriter {
     } catch (JsonProcessingException e) {
       throw new IllegalArgumentException("Cannot serialize outbox buttons", e);
     }
+  }
+
+  @Transactional(propagation = Propagation.MANDATORY)
+  public boolean enqueuePayload(String eventType, Object payload, String idempotencyKey) {
+    String key = requireIdempotencyKey(idempotencyKey);
+
+    try {
+      return store.insertPayload(eventType, objectMapper.writeValueAsString(payload), key);
+    } catch (JsonProcessingException e) {
+      throw new IllegalArgumentException("Cannot serialize outbox payload", e);
+    }
+  }
+
+  private String requireIdempotencyKey(String key) {
+    if (key == null || key.isBlank()) {
+      throw new IllegalArgumentException("Outbox idempotency key is required");
+    }
+    return key;
   }
 }
