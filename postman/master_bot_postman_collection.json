@@ -1,802 +1,1275 @@
 {
-  "info": {
-    "_postman_id": "c741b786-b558-4d4d-b002-76c230114c3e",
-    "name": "Master Bot API — Applications, Evaluation, Stats & Intake",
-    "description": "Postman-коллекция для проверки административного API, оценки заявок, статистики и публичного приёма заявок. applicationId заполняется автоматически после создания заявки в разделе Intake. Значения baseUrl, adminToken, intakeToken взяты из .env — замените их на реальные.",
-    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
-  },
-  "variable": [
-    {
-      "key": "baseUrl",
-      "value": "http://localhost:8080"
-    },
-    {
-      "key": "adminToken",
-      "value": "CHANGE_ME_ADMIN_TOKEN_FROM_ENV"
-    },
-    {
-      "key": "intakeToken",
-      "value": "CHANGE_ME_INTAKE_TOKEN_FROM_ENV"
-    },
-    {
-      "key": "applicationId",
-      "value": ""
-    },
-    {
-      "key": "idempotencyKey",
-      "value": ""
-    },
-    {
-      "key": "createdApplicationId",
-      "value": ""
-    }
-  ],
-  "item": [
-    {
-      "name": "0. Intake — публичное создание заявки и идемпотентность",
-      "item": [
-        {
-          "name": "Создать заявку — 201 (или 200 при повторном запуске)",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{intakeToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "Idempotency-Key",
-                "value": "{{idempotencyKey}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/intake/applications",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "prerequest",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "if (!pm.collectionVariables.get(\"idempotencyKey\")) {",
-                  "    const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {",
-                  "        const r = Math.random() * 16 | 0;",
-                  "        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);",
-                  "    });",
-                  "    pm.collectionVariables.set(\"idempotencyKey\", id);",
-                  "}"
-                ]
-              }
-            },
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 201 или 200\", () => {",
-                  "    pm.expect([200, 201]).to.include(pm.response.code);",
-                  "});",
-                  "pm.test(\"Ответ содержит id и number\", () => {",
-                  "    const body = pm.response.json();",
-                  "    pm.expect(body).to.have.property(\"id\");",
-                  "    pm.expect(body).to.have.property(\"number\");",
-                  "    pm.collectionVariables.set(\"createdApplicationId\", body.id);",
-                  "    pm.collectionVariables.set(\"applicationId\", body.id);",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Повторить тот же запрос с тем же Idempotency-Key — 200",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{intakeToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "Idempotency-Key",
-                "value": "{{idempotencyKey}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/intake/applications",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 200 — возвращена ранее созданная заявка\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"ID совпадает с ранее созданной заявкой\", () => {",
-                  "    const body = pm.response.json();",
-                  "    pm.expect(body.id).to.eql(pm.collectionVariables.get(\"createdApplicationId\"));",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Повторить запрос с тем же ключом, но другим телом — 422",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{intakeToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "Idempotency-Key",
-                "value": "{{idempotencyKey}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/intake/applications",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"projectName\": \"Другое название проекта\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 422 — конфликт идемпотентности\", () => pm.response.to.have.status(422));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Создать заявку с невалидным описанием — 422",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{intakeToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "Idempotency-Key",
-                "value": "{{$guid}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/intake/applications",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Коротко\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 422 — ошибка валидации\", () => pm.response.to.have.status(422));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Создать заявку без intake-токена — 401",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "Idempotency-Key",
-                "value": "{{$guid}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/intake/applications",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "1. Applications — административные операции",
-      "item": [
-        {
-          "name": "Получить карточку заявки — 200",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Получить карточку несуществующей заявки — 404",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/00000000-0000-0000-0000-000000000000"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
-                  "pm.test(\"ProblemDetail содержит status=404\", () => {",
-                  "    const body = pm.response.json();",
-                  "    pm.expect(body.status).to.eql(404);",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Получить список заявок — 200",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications?limit=10"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));",
-                  "pm.test(\"Есть массив items\", () => pm.expect(pm.response.json().items).to.be.an(\"array\"));",
-                  "pm.test(\"Есть поле nextCursor\", () => pm.expect(pm.response.json()).to.have.property(\"nextCursor\"));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Получить список с фильтрами — 200",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications?status=IN_REVIEW&source=LANDING&limit=10"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Есть массив items\", () => pm.expect(pm.response.json().items).to.be.an(\"array\"));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Некорректный limit — 422",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications?limit=101"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Изменить статус заявки — 200",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Actor",
-                "value": "postman-admin"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Начали проверку заявки\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Ответ содержит идентификатор и статус\", () => {",
-                  "    const body = pm.response.json();",
-                  "    pm.expect(body).to.have.property(\"id\");",
-                  "    pm.expect(body).to.have.property(\"status\");",
-                  "});"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Изменить статус без X-Actor — 400",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Проверка\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Изменить статус с пустым X-Actor — 400",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Actor",
-                "value": "   "
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Проверка\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Изменить статус с некорректным JSON — 400 или 422",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              },
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              },
-              {
-                "key": "X-Actor",
-                "value": "postman-admin"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"status\": \"NOT_A_STATUS\",\n  \"comment\": \"Проверка\"\n}",
-              "options": {
-                "raw": {
-                  "language": "json"
-                }
-              }
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 400 или 422\", () => {",
-                  "    pm.expect([400, 422]).to.include(pm.response.code);",
-                  "});"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "2. Evaluation — запуск и перезапуск оценки",
-      "item": [
-        {
-          "name": "Запустить оценку — 202",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));",
-                  "pm.test(\"Ответ без тела\", () => pm.expect(pm.response.text()).to.be.empty);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Повторно запустить активную оценку — 409",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations",
-            "description": "Выполните сразу после запроса «Запустить оценку — 202», пока первое задание остаётся PENDING, RUNNING или RETRY. Если worker успеет завершить задание, повторный запуск может быть принят."
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 409 — активная оценка уже существует\", () => pm.response.to.have.status(409));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Запустить оценку для несуществующей заявки — 404",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/00000000-0000-0000-0000-000000000000/evaluations"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "3. Stats — статистика",
-      "item": [
-        {
-          "name": "Получить статистику — 200",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{adminToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/stats"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "",
-                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
-                  "pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    },
-    {
-      "name": "4. Security — проверка авторизации",
-      "item": [
-        {
-          "name": "Список заявок без токена — 401",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{baseUrl}}/api/v1/applications"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Список заявок с неправильным токеном — 401",
-          "request": {
-            "method": "GET",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer wrong-token"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Перезапуск оценки без токена — 401",
-          "request": {
-            "method": "POST",
-            "header": [],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Перезапуск оценки с intake-токеном — 401",
-          "request": {
-            "method": "POST",
-            "header": [
-              {
-                "key": "Authorization",
-                "value": "Bearer {{intakeToken}}"
-              }
-            ],
-            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "Статистика без токена — 401",
-          "request": {
-            "method": "GET",
-            "header": [],
-            "url": "{{baseUrl}}/api/v1/stats"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
-                ]
-              }
-            }
-          ]
-        }
-      ]
-    }
-  ]
+	"info": {
+		"_postman_id": "50be2699-bcf5-4033-b7ed-c546c1ad8029",
+		"name": "Master Bot API — Applications, Evaluation, Stats & Intake",
+		"description": "Postman-коллекция для проверки административного API, оценки заявок, статистики и публичного приёма заявок.\n\nПеред запуском настройте переменные baseUrl, adminToken, intakeToken (значения из .env). applicationId заполняется автоматически после запроса «Создать заявку» в разделе 0. Intake.\n\nПРО EVALUATION: согласно §8.5 «Сторона Java» intake создаёт evaluation_jobs в статусе PENDING в той же транзакции, что и заявку. Поэтому сразу после intake запрос POST /api/v1/applications/{id}/evaluations согласно §9.1 «Admin API» и §13 «Критерии приёмки» возвращает 409 — это штатное поведение («активное задание уже существует»), а не ошибка. Ответ 202 возможен только после завершения активного задания (статус COMPLETED или FAILED). См. пояснение в запросе «Запустить оценку — 202» и SQL в шаге подготовки.\n\nСтатусы evaluation_jobs (CHECK chk_evaluation_jobs_status): PENDING, RUNNING, RETRY, COMPLETED, FAILED. Активные — PENDING, RUNNING, RETRY. Терминальный успешный — COMPLETED (не DONE: DONE — статус в NATS-сообщении результата eval.results.v1 согласно §8.3 «Контракт сообщений»).",
+		"schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+		"_exporter_id": "61035007",
+		"_collection_link": "https://obmetkin-a-v-5929028.postman.co/workspace/'s-Team's-Workspace~373ae37c-8de3-4e88-8db6-9b3c2fffce24/collection/61035007-50be2699-bcf5-4033-b7ed-c546c1ad8029?action=share&source=collection_link&creator=61035007"
+	},
+	"item": [
+		{
+			"name": "0. Intake — публичное создание заявки и идемпотентность",
+			"item": [
+				{
+					"name": "Создать заявку — 201 (или 200 при повторном запуске)",
+					"event": [
+						{
+							"listen": "prerequest",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"if (!pm.collectionVariables.get(\"idempotencyKey\")) {",
+									"    const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {",
+									"        const r = Math.random() * 16 | 0;",
+									"        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);",
+									"    });",
+									"    pm.collectionVariables.set(\"idempotencyKey\", id);",
+									"}"
+								]
+							}
+						},
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 201 или 200\", () => {",
+									"    pm.expect([200, 201]).to.include(pm.response.code);",
+									"});",
+									"pm.test(\"Ответ содержит id и number\", () => {",
+									"    const body = pm.response.json();",
+									"    pm.expect(body).to.have.property(\"id\");",
+									"    pm.expect(body).to.have.property(\"number\");",
+									"    pm.collectionVariables.set(\"createdApplicationId\", body.id);",
+									"    pm.collectionVariables.set(\"applicationId\", body.id);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{intakeToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotencyKey}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/intake/applications",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"intake",
+								"applications"
+							]
+						},
+						"description": "Согласно §9.2 «Intake API для лендинга»: POST /api/v1/intake/applications с отдельным intake-токеном, обязательным Idempotency-Key и телом брифа. Ответ 201 {id, number}; заявка NEW, источник LANDING; карточка в чат и задание на оценку создаются в той же транзакции (§8.5 «Сторона Java»). При повторном запуске с тем же Idempotency-Key и тем же телом согласно §9.2 возвращается 200 с той же заявкой."
+					},
+					"response": []
+				},
+				{
+					"name": "Повторить тот же запрос с тем же Idempotency-Key — 200",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 200 — возвращена ранее созданная заявка\", () => pm.response.to.have.status(200));",
+									"pm.test(\"ID совпадает с ранее созданной заявкой\", () => {",
+									"    const body = pm.response.json();",
+									"    pm.expect(body.id).to.eql(pm.collectionVariables.get(\"createdApplicationId\"));",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{intakeToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotencyKey}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/intake/applications",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"intake",
+								"applications"
+							]
+						},
+						"description": "Согласно §9.2 «Intake API для лендинга»: тот же ключ и тело → 200 с той же заявкой; дубль не создаётся. Проверяем, что id совпадает с ранее созданной заявкой."
+					},
+					"response": []
+				},
+				{
+					"name": "Повторить запрос с тем же ключом, но другим телом — 422",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 422 — конфликт идемпотентности\", () => pm.response.to.have.status(422));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{intakeToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{idempotencyKey}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"projectName\": \"Другое название проекта\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/intake/applications",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"intake",
+								"applications"
+							]
+						},
+						"description": "Согласно §9.2 «Intake API для лендинга»: тот же Idempotency-Key и другое тело → 422 (конфликт идемпотентности). Хэш считается по канонизированному JSON."
+					},
+					"response": []
+				},
+				{
+					"name": "Создать заявку с невалидным описанием — 422",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 422 — ошибка валидации\", () => pm.response.to.have.status(422));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{intakeToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{$guid}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Коротко\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/intake/applications",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"intake",
+								"applications"
+							]
+						},
+						"description": "Согласно §9.2 «Intake API для лендинга»: минимум — описание ≥ 30 символов и хотя бы один контакт. «Коротко» — 7 символов, поэтому ожидается 422 (ошибка валидации)."
+					},
+					"response": []
+				},
+				{
+					"name": "Создать заявку без Idempotency-Key — 400",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 400 — отсутствует Idempotency-Key\", () => pm.response.to.have.status(400));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{intakeToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/intake/applications",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"intake",
+								"applications"
+							]
+						},
+						"description": "Согласно §9.2 «Intake API для лендинга»: Idempotency-Key обязателен. В реализации @RequestHeader(\"Idempotency-Key\") имеет required=true → отсутствие заголовка даёт 400 (MissingRequestHeaderException); при required=false и ручной проверке idempotencyKey == null — тоже 400 с сообщением «Отсутствует Idempotency-Key». Обязательно с валидным intake-токеном: иначе intakeTokenFilter вернёт 401 раньше."
+					},
+					"response": []
+				},
+				{
+					"name": "Создать заявку без intake-токена — 401",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "Idempotency-Key",
+								"value": "{{$guid}}"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/intake/applications",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"intake",
+								"applications"
+							]
+						},
+						"description": "Согласно §12 «Безопасность» и §9.2 «Intake API для лендинга»: intake-эндпоинт требует отдельный intake-токен; без токена — 401 без подробностей. Согласно §13 «Критерии приёмки»: intake-токен не открывает admin API и наоборот."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "1. Applications — административные операции",
+			"item": [
+				{
+					"name": "Получить карточку заявки — 200",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}"
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: GET /applications/{id} возвращает бриф, источник, заявителя, raw_payload, историю статусов и блок evaluation (статус задания, рекомендация, причины, оценка задач, вопросы, черновик ответа, degraded, версия, токены)."
+					},
+					"response": []
+				},
+				{
+					"name": "Получить карточку несуществующей заявки — 404",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+									"pm.test(\"ProblemDetail содержит status=404\", () => {",
+									"    const body = pm.response.json();",
+									"    pm.expect(body.status).to.eql(404);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/00000000-0000-0000-0000-000000000000",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"00000000-0000-0000-0000-000000000000"
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: ошибки — ProblemDetail (RFC 9457). Для несуществующей заявки ожидается 404 и тело ProblemDetail со status=404."
+					},
+					"response": []
+				},
+				{
+					"name": "Получить список заявок — 200",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));",
+									"pm.test(\"Есть массив items\", () => pm.expect(pm.response.json().items).to.be.an(\"array\"));",
+									"pm.test(\"Есть поле nextCursor\", () => pm.expect(pm.response.json()).to.have.property(\"nextCursor\"));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications?limit=10",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications"
+							],
+							"query": [
+								{
+									"key": "limit",
+									"value": "10"
+								}
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: GET /applications с cursor-пагинацией по (created_at, id), limit ≤ 100, в ответе массив items и nextCursor."
+					},
+					"response": []
+				},
+				{
+					"name": "Получить список с фильтрами — 200",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"Есть массив items\", () => pm.expect(pm.response.json().items).to.be.an(\"array\"));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications?status=IN_REVIEW&source=LANDING&limit=10",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications"
+							],
+							"query": [
+								{
+									"key": "status",
+									"value": "IN_REVIEW"
+								},
+								{
+									"key": "source",
+									"value": "LANDING"
+								},
+								{
+									"key": "limit",
+									"value": "10"
+								}
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: фильтры status, source, recommendation, createdFrom/To, q. Здесь проверяем status=IN_REVIEW и source=LANDING."
+					},
+					"response": []
+				},
+				{
+					"name": "Некорректный limit — 422",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications?limit=101",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications"
+							],
+							"query": [
+								{
+									"key": "limit",
+									"value": "101"
+								}
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: limit ≤ 100. limit=101 — ошибка валидации, ожидается 422 с fieldErrors в ProblemDetail."
+					},
+					"response": []
+				},
+				{
+					"name": "Изменить статус заявки — 200",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"Ответ содержит идентификатор и статус\", () => {",
+									"    const body = pm.response.json();",
+									"    pm.expect(body).to.have.property(\"id\");",
+									"    pm.expect(body).to.have.property(\"status\");",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "X-Actor",
+								"value": "postman-admin"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Начали проверку заявки\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"transitions"
+							]
+						},
+						"description": "Согласно §3 «Стейт-машина заявки» и §9.1 «Admin API»: POST /applications/{id}/transitions {status, comment}, актор — заголовок X-Actor. Переход NEW → IN_REVIEW по стрелке §3; смена статуса фиксируется в истории (актор, время, комментарий) и outbox-событиях в той же транзакции."
+					},
+					"response": []
+				},
+				{
+					"name": "Изменить статус без X-Actor — 400",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Проверка\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"transitions"
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: актор — заголовок X-Actor (до появления пользователей админки). Без X-Actor переход невалиден → 400. Примечание: если в вашей реализации @RequestHeader(\"X-Actor\") обязателен (required=true), Spring вернёт 400 через MissingRequestHeaderException; если заголовок сделан необязательным, контроллер должен сам проверить null/blank и вернуть 400 через ResponseStatusException."
+					},
+					"response": []
+				},
+				{
+					"name": "Изменить статус с пустым X-Actor — 400",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "X-Actor",
+								"value": "   "
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Проверка\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"transitions"
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: актор обязателен. Пустой/пробельный X-Actor → 400 (некорректный заголовок X-Actor)."
+					},
+					"response": []
+				},
+				{
+					"name": "Изменить статус с некорректным JSON — 400 или 422",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 400 или 422\", () => {",
+									"    pm.expect([400, 422]).to.include(pm.response.code);",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							},
+							{
+								"key": "Content-Type",
+								"value": "application/json"
+							},
+							{
+								"key": "X-Actor",
+								"value": "postman-admin"
+							}
+						],
+						"body": {
+							"mode": "raw",
+							"raw": "{\n  \"status\": \"NOT_A_STATUS\",\n  \"comment\": \"Проверка\"\n}",
+							"options": {
+								"raw": {
+									"language": "json"
+								}
+							}
+						},
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"transitions"
+							]
+						},
+						"description": "Согласно §3 «Стейт-машина заявки» и §9.1 «Admin API»: статус NOT_A_STATUS не входит в enum, переход недопустим. Ожидается 400 или 422 (в зависимости от того, где валидируется enum — на десериализации или в сервисе)."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "2. Evaluation — запуск и перезапуск оценки",
+			"item": [
+				{
+					"name": "Повторно запустить активную оценку (сразу после intake) — 409",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 409 — активное задание уже существует\", () => pm.response.to.have.status(409));",
+									"pm.test(\"Тело — ProblemDetail (application/problem+json)\", () => {",
+									"    const ct = pm.response.headers.get(\"Content-Type\") || \"\";",
+									"    pm.expect(ct).to.include(\"application/problem+json\");",
+									"});"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"evaluations"
+							]
+						},
+						"description": "Согласно §8.5 «Сторона Java» intake создаёт evaluation_jobs в статусе PENDING в той же транзакции, что и заявку. Согласно §9.1 «Admin API» и §13 «Критерии приёмки» перезапуск при активном задании (PENDING/RUNNING/RETRY) возвращает 409. Это штатное поведение, а не ошибка. Тело ответа — ProblemDetail (RFC 9457, §9.1): title «Evaluation already running», detail «Evaluation is already active for application: <id>»."
+					},
+					"response": []
+				},
+				{
+					"name": "Подготовка: завершить активное задание (SQL вручную)",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 200 — заявка доступна\", () => pm.response.to.have.status(200));",
+									"const body = pm.response.json();",
+									"pm.test(\"В карточке есть блок evaluation\", () => {",
+									"    pm.expect(body).to.have.property(\"evaluation\");",
+									"});",
+									"if (body.evaluation && typeof body.evaluation.status === 'string') {",
+									"    pm.test(\"Активное задание завершено (не PENDING/RUNNING/RETRY)\", () => {",
+									"        pm.expect(['PENDING','RUNNING','RETRY']).to.not.include(body.evaluation.status);",
+									"    });",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}"
+							]
+						},
+						"description": "Ручной шаг для получения 202 на следующем запросе. Согласно §8.5 и §9.1 активным считается задание в статусе PENDING, RUNNING или RETRY; перезапуск при активном задании даёт 409. Чтобы разблокировать перезапуск, активное задание нужно завершить в COMPLETED или FAILED.\n\nВ БД CHECK chk_evaluation_jobs_status допускает статусы: PENDING, RUNNING, RETRY, COMPLETED, FAILED. Терминальный успешный — COMPLETED (НЕ DONE: DONE — это статус в NATS-сообщении результата eval.results.v1, §8.3 «Контракт сообщений»).\n\nВыполните в БД (вне Postman):  \n\n``` sql\nUPDATE \"db\".\"evaluation_jobs\"\nSET \"status\" = 'COMPLETED',\n    \"completed_at\" = now()\nWHERE \"application_id\" = '{{applicationId}}'\n  AND \"status\" IN ('PENDING','RUNNING','RETRY');\n\n ```\n\nЕсли колонка completed_at в вашей схеме называется иначе — проверьте information_schema.columns и подставьте имя. Альтернативы: запустить Python-оценщик (он завершит задание сам, §8.4 «Python-оценщик»); либо дождаться сторожа EV-04 (§8.2) — он переводит RUNNING с истёкшим locked_at в FAILED через timeout-minutes + watchdog-interval-ms, после чего SQL не нужен.\n\nСам этот GET лишь проверяет, что заявка доступна и активного задания больше нет (если в ответе есть блок evaluation.status)."
+					},
+					"response": []
+				},
+				{
+					"name": "Запустить оценку (после завершения активного задания) — 202",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"console.log(\"POST /evaluations status:\", pm.response.code, \"body:\", pm.response.text());",
+									"pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));",
+									"pm.test(\"Ответ без тела\", () => pm.expect(pm.response.text()).to.be.empty);",
+									"if (pm.response.code !== 202) {",
+									"    // Не даём следующему тесту на 409 пройти ложноположительно",
+									"    pm.execution.setNextRequest(null);",
+									"}"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"evaluations"
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: перезапуск оценки создаёт новое задание (новый jobId) и возвращает 202 Accepted; 409 — если есть активное задание. Согласно §13 «Критерии приёмки»: «Перезапуск оценки создаёт новое задание; при активном — 409».\n\nПОЧЕМУ ТЕСТ ПАДАЕТ: сразу после intake задание уже создано в статусе PENDING (§8.5 «Сторона Java») и остаётся активным, пока его не завершит Python-оценщик. Если оценщик не подключён (или не успел завершить), POST вернёт 409, и тесты «HTTP 202» и «Ответ без тела» упадут. Это не ошибка контракта — это следствие активного задания.\n\nКАК ОБОЙТИ ЧЕРЕЗ SQL: перед этим запросом завершите активное задание в БД (см. шаг «Подготовка: завершить активное задание»):\n\n``` sql\nUPDATE \"db\".\"evaluation_jobs\"\nSET \"status\" = 'COMPLETED',\n    \"completed_at\" = now()\nWHERE \"application_id\" = '{{applicationId}}'\n  AND \"status\" IN ('PENDING','RUNNING','RETRY');\n\n ```\n\nПосле этого активных заданий нет, и POST создаст новое задание с новым jobId → 202 с пустым телом. Затем следующий запрос (повторный POST) вернёт 409 уже для нового задания.\n\nДопустимые статусы по CHECK chk_evaluation_jobs_status: PENDING, RUNNING, RETRY, COMPLETED, FAILED. Использовать DONE нельзя — такого значения в CHECK нет (DONE — статус NATS-сообщения результата, §8.3)."
+					},
+					"response": []
+				},
+				{
+					"name": "Повторно запустить новое активное задание — 409",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 409 — новое активное задание уже существует\", () => pm.response.to.have.status(409));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"evaluations"
+							]
+						},
+						"description": "Согласно §9.1 «Admin API» и §13 «Критерии приёмки»: сразу после 202 новое задание активно (PENDING/RUNNING/RETRY), поэтому повторный перезапуск возвращает 409. Тест выполняется только если предыдущий запрос вернул 202 (иначе pm.execution.setNextRequest(null) его пропускает)."
+					},
+					"response": []
+				},
+				{
+					"name": "Запустить оценку для несуществующей заявки — 404",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/00000000-0000-0000-0000-000000000000/evaluations",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"00000000-0000-0000-0000-000000000000",
+								"evaluations"
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: для несуществующей заявки перезапуск оценки возвращает 404 (ProblemDetail, RFC 9457)."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "3. Stats — статистика",
+			"item": [
+				{
+					"name": "Получить статистику — 200",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"",
+									"pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+									"pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{adminToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/stats",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"stats"
+							]
+						},
+						"description": "Согласно §9.1 «Admin API»: GET /stats — по статусам и источникам, за 7/30 дней, медианное время до решения, распределение по рекомендациям, расход токенов."
+					},
+					"response": []
+				}
+			]
+		},
+		{
+			"name": "4. Security — проверка авторизации",
+			"item": [
+				{
+					"name": "Список заявок без токена — 401",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications"
+							]
+						},
+						"description": "Согласно §12 «Безопасность»: Spring Security, stateless, deny-by-default; admin API требует admin-токен. Без токена — 401 без подробностей (§12: «401 без подробностей»)."
+					},
+					"response": []
+				},
+				{
+					"name": "Список заявок с неправильным токеном — 401",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer wrong-token"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications"
+							]
+						},
+						"description": "Согласно §12 «Безопасность»: неверный admin-токен → 401 без подробностей."
+					},
+					"response": []
+				},
+				{
+					"name": "Перезапуск оценки без токена — 401",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"evaluations"
+							]
+						},
+						"description": "Согласно §12 «Безопасность» и §9.1 «Admin API»: перезапуск оценки — admin-эндпоинт, без токена → 401."
+					},
+					"response": []
+				},
+				{
+					"name": "Перезапуск оценки с intake-токеном — 401",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "POST",
+						"header": [
+							{
+								"key": "Authorization",
+								"value": "Bearer {{intakeToken}}"
+							}
+						],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"applications",
+								"{{applicationId}}",
+								"evaluations"
+							]
+						},
+						"description": "Согласно §12 «Безопасность» и §13 «Критерии приёмки»: intake-токен не открывает admin API и наоборот. Перезапуск оценки с intake-токеном → 401."
+					},
+					"response": []
+				},
+				{
+					"name": "Статистика без токена — 401",
+					"event": [
+						{
+							"listen": "test",
+							"script": {
+								"type": "text/javascript",
+								"exec": [
+									"pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+								]
+							}
+						}
+					],
+					"request": {
+						"method": "GET",
+						"header": [],
+						"url": {
+							"raw": "{{baseUrl}}/api/v1/stats",
+							"host": [
+								"{{baseUrl}}"
+							],
+							"path": [
+								"api",
+								"v1",
+								"stats"
+							]
+						},
+						"description": "Согласно §12 «Безопасность» и §9.1 «Admin API»: /stats — admin-эндпоинт, без токена → 401."
+					},
+					"response": []
+				}
+			]
+		}
+	],
+	"variable": [
+		{
+			"key": "baseUrl",
+			"value": "http://localhost:8080"
+		},
+		{
+			"key": "adminToken",
+			"value": "CHANGE_ME_ADMIN_TOKEN_FROM_ENV"
+		},
+		{
+			"key": "intakeToken",
+			"value": "CHANGE_ME_INTAKE_TOKEN_FROM_ENV"
+		},
+		{
+			"key": "applicationId",
+			"value": ""
+		},
+		{
+			"key": "idempotencyKey",
+			"value": ""
+		},
+		{
+			"key": "createdApplicationId",
+			"value": ""
+		}
+	]
 }
