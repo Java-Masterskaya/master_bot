@@ -10,6 +10,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
@@ -22,18 +24,24 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.autoconfigure.domain.EntityScan;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.data.jpa.repository.config.EnableJpaRepositories;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import ru.yandex.masterbot.adapter.persistence.adapter.OutboxStoreAdapter;
+import ru.yandex.masterbot.adapter.persistence.entity.OutboxEntity;
 import ru.yandex.masterbot.adapter.persistence.outbox.JdbcOutboxStore;
+import ru.yandex.masterbot.adapter.persistence.repository.OutboxJpaRepository;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.channel.exception.ChannelNotAvailableException;
+import ru.yandex.masterbot.application.evaluation.EvaluationResultService;
 import ru.yandex.masterbot.config.AppProperties;
 import ru.yandex.masterbot.config.OutboxConfiguration;
 import ru.yandex.masterbot.domain.channel.Button;
@@ -54,7 +62,9 @@ import ru.yandex.masterbot.test.TestcontainersConfiguration;
       "app.channels.telegram.enabled=true",
       "app.channels.telegram.token=test-token",
       "app.channels.yandex360.enabled=true",
-      "app.channels.yandex360.token=test-token"
+      "app.channels.yandex360.token=test-token",
+      "app.managers-chat.channel=telegram",
+      "app.managers-chat.chat-id=evaluation-managers-chat"
     })
 @ActiveProfiles("test")
 class OutboxDeliveryIntegrationTest {
@@ -64,10 +74,13 @@ class OutboxDeliveryIntegrationTest {
   @Autowired private List<OutboxHandler> handlers;
   @Autowired private OutboxRelay relay;
   @Autowired private OutboxWriter writer;
+  @Autowired private EvaluationResultService evaluationResults;
+  @Autowired private ObjectMapper mapper;
   @Autowired private JdbcTemplate jdbc;
   @Autowired private PlatformTransactionManager transactionManager;
 
   private String key;
+  private UUID resultApplicationId;
 
   @BeforeEach
   void prepareTransports() {
@@ -80,6 +93,9 @@ class OutboxDeliveryIntegrationTest {
   @AfterEach
   void deleteTaskRecord() {
     jdbc.update("DELETE FROM outbox WHERE idempotency_key IN (?, ?)", key, key + ":available");
+    if (resultApplicationId != null) {
+      jdbc.update("DELETE FROM applications WHERE id = ?", resultApplicationId);
+    }
   }
 
   @Test
@@ -87,7 +103,87 @@ class OutboxDeliveryIntegrationTest {
     assertThat(handlers)
         .extracting(OutboxHandler::eventType)
         .containsExactlyInAnyOrder(
-            "DIALOG_MESSAGE", "APPLICATION_CREATED", "APPLICATION_STATUS_CHANGED");
+            "DIALOG_MESSAGE",
+            "APPLICATION_CREATED",
+            "APPLICATION_STATUS_CHANGED",
+            "EVALUATION_COMPLETED");
+  }
+
+  @Test
+  void savesEvaluationResultAndDeliversNotificationToManagers() throws Exception {
+    resultApplicationId = UUID.randomUUID();
+    UUID jobId = UUID.randomUUID();
+    key = "evaluation:" + jobId + ":completed";
+
+    jdbc.update(
+        """
+        INSERT INTO applications (
+          id, source, project_name, customer_organization, product_description,
+          expected_result_mvp, tech_stack_requirements, deadline_text, customer_contact)
+        VALUES (?, 'LANDING', 'Dashboard', 'Example team', 'Reporting dashboard for the team.',
+                'Reporting dashboard', 'Java', 'One month', 'test@example.org')
+        """,
+        resultApplicationId);
+    jdbc.update(
+        """
+        INSERT INTO evaluation_jobs (id, application_id, request_payload)
+        VALUES (?, ?, '{}'::jsonb)
+        """,
+        jobId,
+        resultApplicationId);
+    JsonNode result =
+        mapper.readTree(
+            """
+            {
+              "schemaVersion": "1.0", "jobId": "%s", "status": "DONE",
+              "recommendation": "accept", "finalReasons": ["Подходит команде."],
+              "tasksAssessment": [], "questions": ["Каковы сроки?"], "responseDraft": null,
+              "degraded": false, "errors": [], "usage": {"promptTokens": 0, "completionTokens": 0},
+              "model": "prepared-result", "evaluatorVersion": "test", "durationMs": 1
+            }
+            """
+                .formatted(jobId));
+
+    evaluationResults.accept(result);
+
+    assertThat(
+            mapper.readTree(
+                jdbc.queryForObject(
+                    "SELECT result_payload FROM evaluation_results WHERE job_id = ?",
+                    String.class,
+                    jobId)))
+        .isEqualTo(result);
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT status FROM evaluation_jobs WHERE id = ?", String.class, jobId))
+        .isEqualTo("COMPLETED");
+    assertThat(
+            jdbc.queryForMap(
+                "SELECT event_type, channel, recipient, payload FROM outbox WHERE idempotency_key ="
+                    + " ?",
+                key))
+        .containsEntry("event_type", "EVALUATION_COMPLETED")
+        .containsEntry("channel", "telegram")
+        .containsEntry("recipient", "evaluation-managers-chat")
+        .containsEntry("payload", null);
+    assertRecord(key, "PENDING", 0);
+
+    relay.deliverReady();
+
+    Long number =
+        jdbc.queryForObject(
+            "SELECT number FROM applications WHERE id = ?", Long.class, resultApplicationId);
+    OutgoingMessage expected =
+        new OutgoingMessage(
+            new Target(Channel.TELEGRAM, "evaluation-managers-chat"),
+            "Оценка заявки №" + number + ": accept\nПодходит команде.\nВопросов: 1",
+            List.of(),
+            key);
+
+    verify(registry.sender(Channel.TELEGRAM)).send(expected);
+    verifyNoMoreInteractions(registry.sender(Channel.TELEGRAM));
+    verifyNoInteractions(registry.sender(Channel.YANDEX360));
+    assertRecord("SENT");
   }
 
   @ParameterizedTest
@@ -240,7 +336,11 @@ class OutboxDeliveryIntegrationTest {
   }
 
   private static Stream<Arguments> messageCases() {
-    return Stream.of("DIALOG_MESSAGE", "APPLICATION_CREATED", "APPLICATION_STATUS_CHANGED")
+    return Stream.of(
+            "DIALOG_MESSAGE",
+            "APPLICATION_CREATED",
+            "APPLICATION_STATUS_CHANGED",
+            "EVALUATION_COMPLETED")
         .flatMap(type ->
             Stream.of(Channel.values())
                 .flatMap(channel ->
@@ -262,13 +362,17 @@ class OutboxDeliveryIntegrationTest {
   @Configuration(proxyBeanMethods = false)
   @EnableAutoConfiguration
   @EnableConfigurationProperties(AppProperties.class)
+  @EntityScan(basePackageClasses = OutboxEntity.class)
+  @EnableJpaRepositories(basePackageClasses = OutboxJpaRepository.class)
   @Import({
     TestcontainersConfiguration.class,
     OutboxConfiguration.class,
     ChannelRegistry.class,
     OutboxRelay.class,
     OutboxWriter.class,
-    JdbcOutboxStore.class
+    JdbcOutboxStore.class,
+    OutboxStoreAdapter.class,
+    EvaluationResultService.class
   })
   static class TestApplication {
 

@@ -26,4 +26,9 @@ public class OutboxConfiguration {
       ChannelRegistry registry, ObjectMapper mapper) {
     return new OutboxMessageHandler("APPLICATION_STATUS_CHANGED", registry, mapper);
   }
+
+  @Bean
+  public OutboxHandler evaluationCompletedHandler(ChannelRegistry registry, ObjectMapper mapper) {
+    return new OutboxMessageHandler("EVALUATION_COMPLETED", registry, mapper);
+  }
 }
