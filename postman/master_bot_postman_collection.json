@@ -1,0 +1,802 @@
+{
+  "info": {
+    "_postman_id": "c741b786-b558-4d4d-b002-76c230114c3e",
+    "name": "Master Bot API — Applications, Evaluation, Stats & Intake",
+    "description": "Postman-коллекция для проверки административного API, оценки заявок, статистики и публичного приёма заявок. applicationId заполняется автоматически после создания заявки в разделе Intake. Значения baseUrl, adminToken, intakeToken взяты из .env — замените их на реальные.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "adminToken",
+      "value": "CHANGE_ME_ADMIN_TOKEN_FROM_ENV"
+    },
+    {
+      "key": "intakeToken",
+      "value": "CHANGE_ME_INTAKE_TOKEN_FROM_ENV"
+    },
+    {
+      "key": "applicationId",
+      "value": ""
+    },
+    {
+      "key": "idempotencyKey",
+      "value": ""
+    },
+    {
+      "key": "createdApplicationId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "0. Intake — публичное создание заявки и идемпотентность",
+      "item": [
+        {
+          "name": "Создать заявку — 201 (или 200 при повторном запуске)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{intakeToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/intake/applications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "if (!pm.collectionVariables.get(\"idempotencyKey\")) {",
+                  "    const id = 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, c => {",
+                  "        const r = Math.random() * 16 | 0;",
+                  "        return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);",
+                  "    });",
+                  "    pm.collectionVariables.set(\"idempotencyKey\", id);",
+                  "}"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 201 или 200\", () => {",
+                  "    pm.expect([200, 201]).to.include(pm.response.code);",
+                  "});",
+                  "pm.test(\"Ответ содержит id и number\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"id\");",
+                  "    pm.expect(body).to.have.property(\"number\");",
+                  "    pm.collectionVariables.set(\"createdApplicationId\", body.id);",
+                  "    pm.collectionVariables.set(\"applicationId\", body.id);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Повторить тот же запрос с тем же Idempotency-Key — 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{intakeToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/intake/applications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 200 — возвращена ранее созданная заявка\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"ID совпадает с ранее созданной заявкой\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.id).to.eql(pm.collectionVariables.get(\"createdApplicationId\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Повторить запрос с тем же ключом, но другим телом — 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{intakeToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{idempotencyKey}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/intake/applications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectName\": \"Другое название проекта\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422 — конфликт идемпотентности\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Создать заявку с невалидным описанием — 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{intakeToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/intake/applications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Коротко\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422 — ошибка валидации\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Создать заявку без intake-токена — 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/intake/applications",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"projectName\": \"CRM для отдела продаж Postman\",\n  \"customerOrganization\": \"ООО Ромашка\",\n  \"productDescription\": \"Необходимо разработать CRM-систему для автоматизации работы отдела продаж и учёта взаимодействий с клиентами.\",\n  \"expectedResultMvp\": \"Автоматизация обработки заявок и ведения клиентской базы.\",\n  \"techStackRequirements\": \"Java, Spring Boot, PostgreSQL\",\n  \"deadlineText\": \"3 месяца\",\n  \"customerContact\": \"manager@example.com\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "1. Applications — административные операции",
+      "item": [
+        {
+          "name": "Получить карточку заявки — 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить карточку несуществующей заявки — 404",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/00000000-0000-0000-0000-000000000000"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"ProblemDetail содержит status=404\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body.status).to.eql(404);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить список заявок — 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications?limit=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));",
+                  "pm.test(\"Есть массив items\", () => pm.expect(pm.response.json().items).to.be.an(\"array\"));",
+                  "pm.test(\"Есть поле nextCursor\", () => pm.expect(pm.response.json()).to.have.property(\"nextCursor\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Получить список с фильтрами — 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications?status=IN_REVIEW&source=LANDING&limit=10"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Есть массив items\", () => pm.expect(pm.response.json().items).to.be.an(\"array\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Некорректный limit — 422",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications?limit=101"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 422\", () => pm.response.to.have.status(422));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Изменить статус заявки — 200",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Actor",
+                "value": "postman-admin"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Начали проверку заявки\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Ответ содержит идентификатор и статус\", () => {",
+                  "    const body = pm.response.json();",
+                  "    pm.expect(body).to.have.property(\"id\");",
+                  "    pm.expect(body).to.have.property(\"status\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Изменить статус без X-Actor — 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Проверка\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Изменить статус с пустым X-Actor — 400",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Actor",
+                "value": "   "
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"IN_REVIEW\",\n  \"comment\": \"Проверка\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Изменить статус с некорректным JSON — 400 или 422",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              },
+              {
+                "key": "X-Actor",
+                "value": "postman-admin"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/transitions",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"status\": \"NOT_A_STATUS\",\n  \"comment\": \"Проверка\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 400 или 422\", () => {",
+                  "    pm.expect([400, 422]).to.include(pm.response.code);",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Evaluation — запуск и перезапуск оценки",
+      "item": [
+        {
+          "name": "Запустить оценку — 202",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 202\", () => pm.response.to.have.status(202));",
+                  "pm.test(\"Ответ без тела\", () => pm.expect(pm.response.text()).to.be.empty);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Повторно запустить активную оценку — 409",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations",
+            "description": "Выполните сразу после запроса «Запустить оценку — 202», пока первое задание остаётся PENDING, RUNNING или RETRY. Если worker успеет завершить задание, повторный запуск может быть принят."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 409 — активная оценка уже существует\", () => pm.response.to.have.status(409));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Запустить оценку для несуществующей заявки — 404",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/00000000-0000-0000-0000-000000000000/evaluations"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Stats — статистика",
+      "item": [
+        {
+          "name": "Получить статистику — 200",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{adminToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/stats"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "",
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Ответ — JSON-объект\", () => pm.expect(pm.response.json()).to.be.an(\"object\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Security — проверка авторизации",
+      "item": [
+        {
+          "name": "Список заявок без токена — 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/applications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Список заявок с неправильным токеном — 401",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer wrong-token"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Перезапуск оценки без токена — 401",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Перезапуск оценки с intake-токеном — 401",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Authorization",
+                "value": "Bearer {{intakeToken}}"
+              }
+            ],
+            "url": "{{baseUrl}}/api/v1/applications/{{applicationId}}/evaluations"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Статистика без токена — 401",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/v1/stats"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 401\", () => pm.response.to.have.status(401));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
