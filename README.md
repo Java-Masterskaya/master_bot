@@ -36,6 +36,7 @@ JetStream и публикуется в чат менеджеров вместе 
 - [Что сделать перед коммитом](docs/before-committing.md)
 - [Как сделать REBASE](docs/rebase-instruction.md)
 - [Тестирование](docs/testing.md)
+- [E2E-01 #42: сквозной сценарий Telegram](docs/e2e-01-telegram.md)
 
 ---
 
