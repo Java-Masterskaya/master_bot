@@ -85,7 +85,7 @@ public class IntakeController {
       @Valid @RequestBody IntakeApplicationRequest request)
       throws IOException {
     if (idempotencyKey == null) {
-        throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Отсутствует Idempotency-Key");
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Отсутствует Idempotency-Key");
     }
 
     JsonNode rawBody = objectMapper.valueToTree(request);
