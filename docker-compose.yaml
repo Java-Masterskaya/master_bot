@@ -66,8 +66,6 @@ services:
       start_period: 60s
 
   evaluator:
-    volumes:
-      - master_bot_evaluator:/evaluator
     build: ./evaluator
     stop_grace_period: 30s
     environment:
@@ -80,4 +78,3 @@ services:
 volumes:
   master_bot_db_data:
   master_bot_nats_data:
-  master_bot_evaluator:
