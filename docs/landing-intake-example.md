@@ -8,13 +8,62 @@
 
 ## Что понадобится
 
-- Запущенный сервис (`docker compose up`) и доступный `BASE_URL` (по умолчанию `http://localhost:8080`).
-- `INTAKE_TOKEN` — токен лендинга (из `.env`, переменная `INTAKE_TOKEN`).
-- `ADMIN_TOKEN` — токен администратора (из `.env`, переменная `ADMIN_TOKEN`).
-- Доступ к БД сервиса (`psql "$DATABASE_URL"` или `docker compose exec postgres psql -U <user> -d <db>`) —
-  для проверки outbox и оценки, если сторонний сервис недоступен.
+**Перед выполнением команд подготовьте окружение**
+
+```bash
+cp .env.example .env  # ⚠️ если файла .env ещё нет
+```
+
+**Заполните все значения переменных в .env-файле**
+
+Для справки
+- `INTAKE_TOKEN` — токен лендинга.
+- `ADMIN_TOKEN` — токен администратора.
+- Учётные данные для `psql` — из `.env`: `DB_USER` и `DB_PASSWORD`
+  (в `DB_URL=jdbc:postgresql://localhost:5432/master-bot?currentSchema=db` имя БД — `master-bot`).
 - Для появления оценки в чате: `EVALUATION_ENABLED=true` в `.env`, запущенный
-  Python-оценщик (`evaluator` в compose) и доступный чат аккаунт-менеджеров.
+    Python-оценщик (`evaluator` в compose) и доступный чат аккаунт-менеджеров.
+
+**Затем загрузите переменные из `.env` и задайте `BASE_URL`**
+
+```bash
+set -a # Включить режим добавления переменных окружения
+source .env # Выполнить файл `.env` в текущей оболочке, загрузив из него переменные
+set +a # Отключить режим добавления переменных окружения
+
+BASE_URL="http://localhost:8080" # этот или свой
+```
+
+**Запуск докера**
+```bash
+git submodule update --init --recursive
+docker compose up --build -d # Сборка и запуск контейнеров
+```
+
+**Если будет нужен доступ к БД сервиса**
+
+В `DB_URL` указан `currentSchema=db`, поэтому все таблицы
+  лежат в схеме `db`. У `psql` по умолчанию `search_path = "$user", public`, и без
+  явного указания схемы запросы вида `SELECT ... FROM evaluation_jobs` падают с
+  `relation "evaluation_jobs" does not exist`.
+
+  Подключение к контейнеру БД (сервис в `docker compose` называется **`db`**, не `postgres`):
+
+  ```bash
+  docker compose exec db psql -U "$DB_USER" -d master-bot
+  ```
+
+  Перед запросами обязательно выполните:
+
+  ```sql
+  SET search_path TO db;
+  ```
+
+  Либо указывайте схему явно в каждом запросе: `db.evaluation_jobs`, `db.applications` и т.д.
+  В примерах ниже используется `SET search_path TO db;` — выполните его один раз в сессии
+  `psql`, и дальнейшие запросы можно писать без префикса.
+
+
 
 ## 1. Отправить заявку «как от лендинга»
 
@@ -71,6 +120,8 @@ curl -i -X POST "$BASE_URL/api/v1/intake/applications" \
 Проверить, что дубля нет, можно и в БД:
 
 ```sql
+SET search_path TO db;
+
 SELECT id, number, status, source, created_at
 FROM applications
 WHERE id = '<applicationId>';
@@ -96,9 +147,9 @@ curl -i "$BASE_URL/api/v1/applications/$APPLICATION_ID" \
 
 ## 4. Проверить чат аккаунт-менеджеров
 
-Чат аккаунт-менеджеров задаётся конфигом `managers-chat.{channel, chatId}` (§7).
-На тестовом стенде это Яндекс 360; если организация/токен/доступ к чату
-отсутствуют, визуальная проверка невозможна — доставка проверяется по `outbox`
+Чат аккаунт-менеджеров задаётся переменными `MANAGERS_CHAT_CHANNEL` и
+`MANAGERS_CHAT_ID` (§7). На тестовом стенде это Яндекс 360; если организация/токен/доступ
+к чату отсутствуют, визуальная проверка невозможна — доставка проверяется по `outbox`
 (см. ниже).
 
 После шага 1 в чате должна появиться **карточка новой заявки**: номер, источник,
@@ -110,6 +161,8 @@ curl -i "$BASE_URL/api/v1/applications/$APPLICATION_ID" \
 ### Проверка через outbox (если чат недоступен)
 
 ```sql
+SET search_path TO db;
+
 SELECT id, event_type, channel, recipient, status, attempts, last_error, created_at
 FROM outbox
 WHERE event_type IN ('APPLICATION_CREATED', 'evaluation.requested', 'EVALUATION_COMPLETED')
@@ -119,19 +172,22 @@ LIMIT 20;
 
 Что ожидать:
 
-- `APPLICATION_CREATED` — `channel = 'YANDEX360'` (или тот, что задан в `managers-chat`),
-  `recipient = <chatId>`, `status = 'SENT'` при доступном канале;
+- `APPLICATION_CREATED` — `channel` совпадает с `MANAGERS_CHAT_CHANNEL` (на тестовом
+  стенде `yandex360`), `recipient = <MANAGERS_CHAT_ID>`, `status = 'SENT'` при доступном канале;
 - при недоступном канале — `PENDING`/`FAILED` и `last_error` с причиной
   (например, «Message channel is unavailable», «Bot is not a member of the chat» — §5.3);
 - событие с оценкой (`EVALUATION_COMPLETED` / `evaluation.requested` — в зависимости
   от реализации) появляется после `COMPLETED` и также имеет `channel`/`recipient`.
 
-Если `channel` в outbox не совпадает с `managers-chat.channel` — проверьте, что
-конфиг подхватился и адаптер включён (`channels.<name>.enabled=true`, §4.4).
+Если `channel` в outbox не совпадает с `MANAGERS_CHAT_CHANNEL` — проверьте, что
+конфиг подхватился и адаптер включён (`channels.<name>.enabled=true`, §4.4;
+для Яндекс 360 это `YANDEX360_ENABLED=true`).
 
 ### Проверка через БД (если недоступны и чат, и outbox-релей)
 
 ```sql
+SET search_path TO db;
+
 SELECT id, status, attempts, locked_at, locked_by, last_error, created_at, completed_at
 FROM evaluation_jobs
 WHERE application_id = '<applicationId>'
@@ -161,6 +217,8 @@ curl -i -X POST "$BASE_URL/api/v1/applications/$APPLICATION_ID/evaluations" \
 ### Ручное завершение активного задания (если оценщик недоступен)
 
 ```sql
+SET search_path TO db;
+
 UPDATE evaluation_jobs
 SET status = 'COMPLETED',
     completed_at = now(),
@@ -179,10 +237,13 @@ WHERE application_id = '<applicationId>'
 
 Ниже — сводка запросов на случай, когда недоступен чат, оценщик, NATS или
 outbox-релей. Все запросы — только чтение, кроме явно помеченного UPDATE.
+Перед выполнением в сессии `psql` один раз выполните `SET search_path TO db;`.
 
 **Заявка создана, источник LANDING, статус NEW:**
 
 ```sql
+SET search_path TO db;
+
 SELECT id, number, source, status, version, created_at
 FROM applications
 WHERE id = '<applicationId>';
@@ -191,6 +252,8 @@ WHERE id = '<applicationId>';
 **Идемпотентность intake (ключ сохранён, дубля нет):**
 
 ```sql
+SET search_path TO db;
+
 SELECT key, application_id, created_at
 FROM intake_idempotency
 WHERE key = '<idempotencyKey>';
@@ -199,6 +262,8 @@ WHERE key = '<idempotencyKey>';
 **Задание оценки создано (в той же транзакции, что и заявка, §8.5):**
 
 ```sql
+SET search_path TO db;
+
 SELECT id, application_id, status, attempts, max_attempts, created_at, completed_at
 FROM evaluation_jobs
 WHERE application_id = '<applicationId>'
@@ -208,6 +273,8 @@ ORDER BY created_at DESC;
 **Outbox: события созданы и отправлены (или ждут/упали):**
 
 ```sql
+SET search_path TO db;
+
 SELECT event_type, channel, recipient, status, attempts, last_error, created_at
 FROM outbox
 WHERE idempotency_key LIKE '%' || '<applicationId>' || '%'
@@ -218,7 +285,9 @@ ORDER BY created_at DESC;
 **История статусов заявки (если проверяете переходы, §3):**
 
 ```sql
-SELECT from_status, to_status, actor, comment, created_at
+SET search_path TO db;
+
+SELECT old_status, new_status, changed_by, reason, created_at
 FROM application_status_history
 WHERE application_id = '<applicationId>'
 ORDER BY created_at;
@@ -227,6 +296,8 @@ ORDER BY created_at;
 **Проверка, что оценка не ушла в чат из-за недоступного канала:**
 
 ```sql
+SET search_path TO db;
+
 SELECT id, event_type, status, attempts, last_error
 FROM outbox
 WHERE status IN ('PENDING', 'FAILED')
