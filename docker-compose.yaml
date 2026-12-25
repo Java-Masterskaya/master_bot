@@ -22,7 +22,7 @@ services:
       - "127.0.0.1:4222:4222"
       - "127.0.0.1:8222:8222"
     volumes:
-      - nats_data:/data
+      - master_bot_nats_data:/data
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8222/healthz?js-enabled-only=true" ]
       interval: 5s
@@ -77,4 +77,4 @@ services:
 
 volumes:
   master_bot_db_data:
-  nats_data:
+  master_bot_nats_data:
