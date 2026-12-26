@@ -6,9 +6,12 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.okJson;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 import com.github.tomakehurst.wiremock.WireMockServer;
 import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import java.time.Duration;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -16,6 +19,7 @@ import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
+import org.springframework.web.client.ResourceAccessException;
 import org.springframework.web.client.RestClient;
 
 class RestClientConfigurationTest {
@@ -119,6 +123,25 @@ class RestClientConfigurationTest {
               .withQueryParam("limit", equalTo("10"))
               .withHeader(HttpHeaders.AUTHORIZATION, equalTo("OAuth " + TOKEN)));
     });
+  }
+
+  @Test
+  void doesNotWaitForSilentServerForever() {
+    wireMockServer.stubFor(
+        get(urlPathEqualTo("/slow")).willReturn(okJson("{}").withFixedDelay(20_000)));
+    var channel =
+        new AppProperties.Channel(
+            true, wireMockServer.baseUrl(), TOKEN, AppProperties.Mode.POLLING);
+    var properties =
+        new AppProperties(
+            null, null, null, null, new AppProperties.Channels(null, channel), null, null, null);
+    RestClient client = new YandexClientConfig().yandexRestClient(RestClient.builder(), properties);
+
+    assertTimeoutPreemptively(
+        Duration.ofSeconds(15),
+        () ->
+            assertThatThrownBy(() -> client.get().uri("/slow").retrieve().toBodilessEntity())
+                .isInstanceOf(ResourceAccessException.class));
   }
 
   @Configuration(proxyBeanMethods = false)

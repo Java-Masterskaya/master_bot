@@ -39,7 +39,7 @@ class NatsContextLoadTest extends AbstractIntegrationTest {
 
   @DynamicPropertySource
   static void properties(DynamicPropertyRegistry registry) {
-    registry.add("app.nats.enabled", () -> "true");
+    registry.add("app.evaluation.enabled", () -> "true");
     registry.add("app.nats.url", () -> "nats://" + NATS.getHost() + ":" + NATS.getMappedPort(4222));
   }
 
@@ -47,7 +47,7 @@ class NatsContextLoadTest extends AbstractIntegrationTest {
 
   @Autowired private OutboxRelay outboxRelay;
 
-  @Autowired private JetStreamManagement jetStreamManagement;
+  @Autowired private NatsConnector connector;
 
   @Autowired private JdbcTemplate jdbc;
 
@@ -74,6 +74,8 @@ class NatsContextLoadTest extends AbstractIntegrationTest {
     assertThat(inserted).isTrue();
 
     assertThat(outboxStatus(idempotencyKey)).isEqualTo("PENDING");
+
+    JetStreamManagement jetStreamManagement = connector.connection().jetStreamManagement();
 
     // Сохраняем количество сообщений до публикации.
     long messagesBefore = jetStreamManagement.getStreamInfo(STREAM).getStreamState().getMsgCount();

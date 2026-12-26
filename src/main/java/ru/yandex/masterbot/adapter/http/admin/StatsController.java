@@ -7,8 +7,6 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import java.time.Instant;
-import java.util.List;
-import java.util.Map;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -31,7 +29,9 @@ public class StatsController {
   @GetMapping
   @Operation(
       summary = "Получить статистику",
-      description = "Возвращает счётчики заявок и медианное время до первого решения.")
+      description =
+          "Возвращает счётчики заявок, медианное время до первого решения, "
+              + "распределение по рекомендациям и расход токенов.")
   @ApiResponses({
     @ApiResponse(
         responseCode = "200",
@@ -50,9 +50,8 @@ public class StatsController {
             stats.bySource(),
             stats.last7Days(),
             stats.last30Days(),
-            List.of(),
             stats.medianTimeToDecisionSeconds(),
-            Map.of(),
-            0));
+            stats.byRecommendation(),
+            stats.totalTokens()));
   }
 }

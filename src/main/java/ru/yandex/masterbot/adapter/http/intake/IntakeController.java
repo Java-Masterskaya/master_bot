@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
 import ru.yandex.masterbot.adapter.http.intake.dto.IntakeApplicationRequest;
 import ru.yandex.masterbot.adapter.http.intake.dto.IntakeApplicationResponse;
 import ru.yandex.masterbot.application.intake.IntakeApplicationService;
@@ -71,18 +72,21 @@ public class IntakeController {
     @ApiResponse(
         responseCode = "429",
         description = "Превышен лимит запросов",
-        content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
-    @ApiResponse(responseCode = "501", description = "Реализация будет добавлена позднее")
+        content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
   })
   public ResponseEntity<IntakeApplicationResponse> createApplication(
       @Parameter(
               description = "Ключ идемпотентности в формате UUID",
               required = true,
               example = "550e8400-e29b-41d4-a716-446655440000")
-          @RequestHeader("Idempotency-Key")
+          @RequestHeader(value = "Idempotency-Key", required = false)
           UUID idempotencyKey,
       @Valid @RequestBody IntakeApplicationRequest request)
       throws IOException {
+    if (idempotencyKey == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Отсутствует Idempotency-Key");
+    }
+
     JsonNode rawBody = objectMapper.valueToTree(request);
 
     IntakeApplicationService.Result result =

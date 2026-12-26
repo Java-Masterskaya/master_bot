@@ -8,12 +8,14 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.nats.client.JetStream;
 import io.nats.client.PublishOptions;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -32,9 +34,11 @@ class EvaluationRequestedOutboxHandlerTest {
   private EvaluationRequestedOutboxHandler handler;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
     jetStream = mock(JetStream.class);
-    handler = new EvaluationRequestedOutboxHandler(jetStream, new ObjectMapper());
+    NatsConnector connector = mock(NatsConnector.class);
+    when(connector.jetStream()).thenReturn(jetStream);
+    handler = new EvaluationRequestedOutboxHandler(connector, new ObjectMapper());
   }
 
   @Test
@@ -142,7 +146,9 @@ class EvaluationRequestedOutboxHandlerTest {
         null,
         "evaluation.requested:" + JOB_ID,
         0,
-        payload);
+        payload,
+        Instant.EPOCH,
+        null);
   }
 
   private static String validPayload() {

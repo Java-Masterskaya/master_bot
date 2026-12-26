@@ -14,7 +14,7 @@ from src.models import (
 
 from brief_service import main
 from brief_service.evaluation_contract import EvaluationRequest
-from brief_service.pipeline import evaluate
+from brief_service.pipeline import EvaluationTokenCounter, create_llm, evaluate
 
 REQUEST = EvaluationRequest(
     schemaVersion="1.0",
@@ -63,6 +63,20 @@ class FakeLLM:
             }[schema]
 
         return SimpleNamespace(invoke=invoke)
+
+
+def test_llm_address_defaults_to_kodikrouter(monkeypatch):
+    monkeypatch.setenv("KODIK_API_KEY", "test")
+    monkeypatch.delenv("KODIK_BASE_URL", raising=False)
+
+    assert create_llm(EvaluationTokenCounter()).openai_api_base == "https://api.kodikrouter.ru/v1"
+
+
+def test_llm_address_can_be_overridden(monkeypatch):
+    monkeypatch.setenv("KODIK_API_KEY", "test")
+    monkeypatch.setenv("KODIK_BASE_URL", "http://mocks:8090/llm/v1")
+
+    assert create_llm(EvaluationTokenCounter()).openai_api_base == "http://mocks:8090/llm/v1"
 
 
 def test_success_counts_tokens_per_call():

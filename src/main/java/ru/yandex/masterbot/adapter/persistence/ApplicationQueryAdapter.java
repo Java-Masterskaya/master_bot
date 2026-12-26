@@ -26,14 +26,17 @@ public class ApplicationQueryAdapter implements ApplicationQuery, ApplicationDet
   private final ApplicationJpaRepository applicationRepository;
   private final StatusHistoryJpaRepository historyRepository;
   private final ApplicationMapper mapper;
+  private final EvaluationDetailsReader evaluationReader;
 
   public ApplicationQueryAdapter(
       ApplicationJpaRepository applicationRepository,
       StatusHistoryJpaRepository historyRepository,
-      ApplicationMapper mapper) {
+      ApplicationMapper mapper,
+      EvaluationDetailsReader evaluationReader) {
     this.applicationRepository = applicationRepository;
     this.historyRepository = historyRepository;
     this.mapper = mapper;
+    this.evaluationReader = evaluationReader;
   }
 
   @Override
@@ -82,6 +85,7 @@ public class ApplicationQueryAdapter implements ApplicationQuery, ApplicationDet
               entity.getRawPayload(),
               entity.getStatus(),
               history,
+              evaluationReader.findLatest(id).orElse(null),
               entity.getVersion(),
               entity.getCreatedAt(),
               entity.getUpdatedAt());

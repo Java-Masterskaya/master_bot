@@ -35,7 +35,8 @@ class StatsControllerTest {
   void getStatsReturnsRequestedMetrics() throws Exception {
     when(statsQuery.read(any()))
         .thenReturn(
-            new ApplicationStatsQuery.Stats(Map.of("NEW", 2L), Map.of("LANDING", 2L), 1, 2, 3600L));
+            new ApplicationStatsQuery.Stats(
+                Map.of("NEW", 2L), Map.of("LANDING", 2L), 1, 2, 3600L, Map.of("accept", 2L), 240));
     mockMvc
         .perform(get("/api/v1/stats").header("Authorization", "Bearer " + ADMIN_TOKEN))
         .andExpect(status().isOk())
@@ -43,7 +44,10 @@ class StatsControllerTest {
         .andExpect(jsonPath("$.applicationsBySource.LANDING").value(2))
         .andExpect(jsonPath("$.applicationsLast7Days").value(1))
         .andExpect(jsonPath("$.applicationsLast30Days").value(2))
-        .andExpect(jsonPath("$.medianTimeToDecisionSeconds").value(3600));
+        .andExpect(jsonPath("$.medianTimeToDecisionSeconds").value(3600))
+        .andExpect(jsonPath("$.applicationsByRecommendation.accept").value(2))
+        .andExpect(jsonPath("$.totalTokens").value(240))
+        .andExpect(jsonPath("$.topRequesters").doesNotExist());
   }
 
   @Test

@@ -2,19 +2,25 @@ package ru.yandex.masterbot.application.outbox;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Duration;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,12 +30,14 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
+import ru.yandex.masterbot.application.channel.exception.ChannelNotAvailableException;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.Channel;
 import ru.yandex.masterbot.domain.channel.OutgoingMessage;
 import ru.yandex.masterbot.domain.channel.Target;
 import ru.yandex.masterbot.port.MessengerSendException;
 import ru.yandex.masterbot.port.MessengerSender;
+import ru.yandex.masterbot.port.SendErrorClassifier;
 import ru.yandex.masterbot.port.SendFailureKind;
 import ru.yandex.masterbot.test.AbstractIntegrationTest;
 
@@ -88,6 +96,110 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
     assertThat(status()).isEqualTo("SENT");
     assertThat(attempts()).isEqualTo(2);
     verify(sender, times(2)).send(MESSAGE);
+  }
+
+  @Test
+  void keepsRetryingLongOutageAndSendsOnceAfterRecovery() throws Exception {
+    doThrow(new MessengerSendException("temporary", null)).doNothing().when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+    simulatePreviousAttempts(20, "23 hours");
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("PENDING");
+    assertThat(attempts()).isEqualTo(21);
+
+    simulatePreviousAttempts(21, "23 hours");
+    relay.deliverReady();
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("SENT");
+    verify(sender, times(2)).send(MESSAGE);
+  }
+
+  @Test
+  void waitsNoLongerThanFiveMinutesBetweenAttempts() throws Exception {
+    doThrow(new MessengerSendException("temporary", null)).when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+    simulatePreviousAttempts(20, "1 hour");
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("PENDING");
+    assertThat(secondsUntilNextAttempt()).isBetween(290.0, 301.0);
+  }
+
+  @Test
+  void failsTransientEventAfterTwentyFourHours() throws Exception {
+    doThrow(new MessengerSendException("temporary", null)).when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+    simulatePreviousAttempts(20, "25 hours");
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("FAILED");
+  }
+
+  @Test
+  void retriesEventThatWaitedForDisabledChannelLongerThanMaxAge() throws Exception {
+    doThrow(new MessengerSendException("temporary", null)).when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+    simulatePreviousAttempts(0, "48 hours");
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("PENDING");
+  }
+
+  @Test
+  void waitsAsLongAsMessengerAsked() throws Exception {
+    SendErrorClassifier classifier = mock(SendErrorClassifier.class);
+    when(classifier.classify(any())).thenReturn(SendFailureKind.TRANSIENT);
+    when(classifier.retryAfter(any())).thenReturn(Optional.of(Duration.ofMinutes(10)));
+    when(registry.classifier(Channel.YANDEX360)).thenReturn(classifier);
+    doThrow(new MessengerSendException("flood", null)).when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("PENDING");
+    assertThat(secondsUntilNextAttempt()).isBetween(595.0, 602.0);
+  }
+
+  @Test
+  @ExtendWith(OutputCaptureExtension.class)
+  void warnsOnceAboutMessageForUnavailableChannel(CapturedOutput output) {
+    when(registry.sender(Channel.YANDEX360))
+        .thenThrow(new ChannelNotAvailableException("disabled"));
+    writer.enqueue(EVENT, MESSAGE);
+
+    relay.deliverReady();
+    jdbc.update("UPDATE outbox SET next_attempt_at = now()");
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("PENDING");
+    assertThat(output.getAll()).containsOnlyOnce("Outbox event deferred");
+  }
+
+  private void simulatePreviousAttempts(int attempts, String age) {
+    jdbc.update(
+        """
+        UPDATE outbox SET attempts = ?, next_attempt_at = now(), created_at = now() - ?::interval
+        WHERE idempotency_key = ?
+        """,
+        attempts,
+        age,
+        MESSAGE.idempotencyKey());
+  }
+
+  private double secondsUntilNextAttempt() {
+    return jdbc.queryForObject(
+        """
+        SELECT EXTRACT(EPOCH FROM next_attempt_at - clock_timestamp())
+        FROM outbox WHERE idempotency_key = ?
+        """,
+        Double.class,
+        MESSAGE.idempotencyKey());
   }
 
   @Test

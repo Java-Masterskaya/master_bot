@@ -52,6 +52,10 @@ set +a # Отключить режим добавления переменных
 | `app.managers-chat.channel`      | `MANAGERS_CHAT_CHANNEL` | `yandex360`                                                    |
 | `app.managers-chat.chat-id`      | `MANAGERS_CHAT_ID`      | пусто                                                          |
 | `app.evaluation.enabled`         | `EVALUATION_ENABLED`    | `false`                                                        |
+| `app.evaluation.timeout-minutes` | `EVALUATION_TIMEOUT_MINUTES` | `60`                                                      |
+
+При `EVALUATION_ENABLED=false` NATS не нужен. При `true` сервис стартует и принимает
+заявки и без NATS: запросы на оценку ждут в outbox, а health показывает `DOWN`.
 
 Режим канала: `polling` или `webhook`; реализация каналов появится в отдельных
 задачах. Логи выводятся в JSON; HTTP-ответ содержит сгенерированный
@@ -84,7 +88,7 @@ set +a # Отключить режим добавления переменных
 
 ### Запуск всего окружения в Docker
 
-Compose запускает **PostgreSQL + NATS (JetStream) + приложение**. Для контейнера
+Compose запускает **PostgreSQL + NATS (JetStream) + приложение + оценщик**. Для контейнера
 приложения адреса базы и NATS задаются внутри сети Compose автоматически.
 Здесь используется только `.env`, профиль `local` не нужен.
 
@@ -98,7 +102,7 @@ docker compose up --build -d # Сборка и запуск контейнеро
 ```
 
 ```bash
-docker compose ps # Проверить что статус контейнера 'running'
+docker compose ps # Все четыре сервиса должны стать 'healthy'
 ```
 
 > ⚠️ При изменении `DB_USER` или `DB_PASSWORD` существующий том PostgreSQL не
@@ -108,8 +112,28 @@ docker compose ps # Проверить что статус контейнера 
 Для сброса данных при новом запуске удобно использовать следующую команду:
 
 ```bash
-docker compose up --remove-orphans   # перезапуск со сбросом старых данных (например после изменений в docker-compose.yaml)
+docker compose down -v   # удалить контейнеры и данные; следующий up начнёт с пустой базы
 ```
+
+---
+
+### Стенд без внешних ключей
+
+Telegram, Яндекс 360 и LLM заменяет один мок-сервис `mocks`. Он запускается только
+с профилем `mock`, все настройки лежат в `.env.mock`.
+
+```bash
+docker compose --env-file .env.mock --profile mock up --build --wait
+```
+
+Написать боту и посмотреть, что он ответил:
+
+```bash
+curl localhost:8090/ctl -d '{"channel": "telegram", "user": "777", "text": "/start"}'
+curl localhost:8090/ctl
+```
+
+Ответы мока LLM начинаются с `[MOCK]`: о качестве настоящих оценок они ничего не говорят.
 
 ---
 
@@ -134,7 +158,7 @@ docker compose up -d nats
 #### Вариант B. PostgreSQL в Docker
 
 ```bash
-docker compose up -d postgres
+docker compose up -d db
 ```
 
 #### Запуск приложения с профилем
@@ -201,7 +225,7 @@ docker compose down -v          # удалить также данные Postgre
 ```
 
 ```bash
-docker compose up --remove-orphans   # перезапуск со сбросом старых данных (например после изменений в docker-compose.yaml)
+docker compose down -v   # удалить контейнеры и данные; следующий up начнёт с пустой базы
 ```
 
 ---

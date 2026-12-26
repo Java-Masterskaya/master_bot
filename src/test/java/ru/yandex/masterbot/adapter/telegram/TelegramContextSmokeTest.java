@@ -29,7 +29,7 @@ import ru.yandex.masterbot.test.AbstractIntegrationTest;
       "app.channels.telegram.token=telegram-test-token",
       "app.channels.telegram.mode=polling",
       "app.channels.yandex360.enabled=false",
-      "app.nats.enabled=false"
+      "app.evaluation.enabled=false"
     })
 class TelegramContextSmokeTest extends AbstractIntegrationTest {
   @Autowired private ApplicationContext context;

@@ -175,7 +175,7 @@ public class ApplicationController {
     @ApiResponse(responseCode = "404", description = "Заявка не найдена", content = @Content),
     @ApiResponse(
         responseCode = "409",
-        description = "Оценка отключена или для заявки уже выполняется оценка",
+        description = "Заявка была изменена другим запросом",
         content = @Content),
     @ApiResponse(
         responseCode = "422",
@@ -185,10 +185,13 @@ public class ApplicationController {
   public ResponseEntity<TransitionResponse> transition(
       @Parameter(description = "UUID заявки", in = ParameterIn.PATH) @PathVariable UUID id,
       @Parameter(description = "Актор, инициирующий переход", in = ParameterIn.HEADER)
-          @RequestHeader("X-Actor")
+          @RequestHeader(value = "X-Actor", required = false)
           String actor,
       @Valid @RequestBody TransitionRequest request) {
 
+    if (actor == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Отсутствует заголовок X-Actor");
+    }
     String normalizedActor = actor.strip();
     if (normalizedActor.isEmpty()
         || normalizedActor.codePointCount(0, normalizedActor.length()) > 255) {
@@ -219,7 +222,7 @@ public class ApplicationController {
     @ApiResponse(responseCode = "404", description = "Заявка не найдена", content = @Content),
     @ApiResponse(
         responseCode = "409",
-        description = "Для заявки уже выполняется оценка",
+        description = "Оценка отключена или для заявки уже выполняется оценка",
         content = @Content)
   })
   public ResponseEntity<Void> restartEvaluation(
