@@ -8,6 +8,7 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import io.nats.client.JetStream;
@@ -32,9 +33,11 @@ class EvaluationRequestedOutboxHandlerTest {
   private EvaluationRequestedOutboxHandler handler;
 
   @BeforeEach
-  void setUp() {
+  void setUp() throws Exception {
     jetStream = mock(JetStream.class);
-    handler = new EvaluationRequestedOutboxHandler(jetStream, new ObjectMapper());
+    NatsConnector connector = mock(NatsConnector.class);
+    when(connector.jetStream()).thenReturn(jetStream);
+    handler = new EvaluationRequestedOutboxHandler(connector, new ObjectMapper());
   }
 
   @Test
