@@ -8,6 +8,7 @@ import java.util.Map;
 import java.util.UUID;
 import ru.yandex.masterbot.domain.brief.BriefField;
 import ru.yandex.masterbot.port.ApplicationDetailsQuery.Details;
+import ru.yandex.masterbot.port.ApplicationDetailsQuery.Evaluation;
 
 /** Полная карточка заявки для административного API. */
 @Schema(description = "Полная информация о заявке")
@@ -80,7 +81,7 @@ public record ApplicationDetailsResponse(
                     entry.actor(),
                     entry.at()))
             .toList(),
-        null,
+        EvaluationDetails.from(details.evaluation()),
         details.version(),
         details.createdAt(),
         details.updatedAt());
@@ -95,18 +96,48 @@ public record ApplicationDetailsResponse(
       @Schema(description = "Актор, выполнивший переход", example = "manager") String actor,
       @Schema(description = "Дата и время изменения статуса") Instant createdAt) {}
 
-  /** Информация о результате оценки заявки. */
+  /** Последнее задание оценки и его результат. */
   @Schema(description = "Результат автоматической оценки")
   public record EvaluationDetails(
       @Schema(description = "Статус задания оценки", example = "COMPLETED") String status,
-      @Schema(description = "Рекомендация по заявке", example = "ACCEPT") String recommendation,
+      @Schema(description = "Причина сбоя задания", nullable = true) String lastError,
+      @Schema(description = "Рекомендация по заявке", example = "accept") String recommendation,
       @Schema(description = "Причины вынесенной рекомендации") List<String> reasons,
-      @Schema(description = "Оценки отдельных задач") Map<String, Object> taskEvaluations,
+      @Schema(description = "Оценки отдельных задач") List<TaskDetails> taskEvaluations,
       @Schema(description = "Вопросы, требующие уточнения") List<String> questions,
       @Schema(description = "Черновик ответа заявителю") String draftResponse,
-      @Schema(description = "Признак использования упрощённого режима оценки") Boolean degraded,
-      @Schema(description = "Версия оценки") Long version,
-      @Schema(description = "Количество входных токенов") Long inputTokens,
-      @Schema(description = "Количество выходных токенов") Long outputTokens,
-      @Schema(description = "Общее количество использованных токенов") Long totalTokens) {}
+      @Schema(description = "Часть шагов оценки не выполнена") Boolean degraded,
+      @Schema(description = "Версия оценщика", example = "0.1.0") String version,
+      @Schema(description = "Количество входных токенов") long inputTokens,
+      @Schema(description = "Количество выходных токенов") long outputTokens,
+      @Schema(description = "Общее количество использованных токенов") long totalTokens) {
+
+    static EvaluationDetails from(Evaluation evaluation) {
+      if (evaluation == null) {
+        return null;
+      }
+      return new EvaluationDetails(
+          evaluation.status(),
+          evaluation.lastError(),
+          evaluation.recommendation(),
+          evaluation.reasons(),
+          evaluation.tasks().stream()
+              .map(task -> new TaskDetails(task.task(), task.category(), task.reason()))
+              .toList(),
+          evaluation.questions(),
+          evaluation.responseDraft(),
+          evaluation.degraded(),
+          evaluation.evaluatorVersion(),
+          evaluation.promptTokens(),
+          evaluation.completionTokens(),
+          evaluation.promptTokens() + evaluation.completionTokens());
+    }
+  }
+
+  /** Оценка отдельной задачи. */
+  @Schema(description = "Оценка отдельной задачи")
+  public record TaskDetails(
+      @Schema(description = "Задача", example = "Каталог товаров") String task,
+      @Schema(description = "Категория", example = "accept") String category,
+      @Schema(description = "Обоснование") String reason) {}
 }

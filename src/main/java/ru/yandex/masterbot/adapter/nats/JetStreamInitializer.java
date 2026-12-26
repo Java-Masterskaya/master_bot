@@ -7,6 +7,7 @@ import io.nats.client.api.StorageType;
 import io.nats.client.api.StreamConfiguration;
 import io.nats.client.api.StreamInfo;
 import java.io.IOException;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -17,16 +18,19 @@ import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.config.AppProperties;
 
 @Component
-@ConditionalOnProperty(name = "app.nats.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "app.evaluation.enabled", havingValue = "true")
 public class JetStreamInitializer {
   private static final Logger log = LoggerFactory.getLogger(JetStreamInitializer.class);
 
-  private final JetStreamManagement jsm;
+  /** Больше паузы между повторами outbox, иначе повтор публикации станет новым заданием. */
+  private static final Duration DUPLICATE_WINDOW = Duration.ofMinutes(10);
+
+  private final NatsConnector nats;
   private final AppProperties.Nats config;
   private volatile boolean initialized;
 
-  public JetStreamInitializer(JetStreamManagement jsm, AppProperties properties) {
-    this.jsm = jsm;
+  public JetStreamInitializer(NatsConnector nats, AppProperties properties) {
+    this.nats = nats;
     this.config = properties.nats();
   }
 
@@ -38,8 +42,10 @@ public class JetStreamInitializer {
     }
 
     try {
-      ensureStream();
-      ensureConsumer();
+      nats.connect();
+      JetStreamManagement jsm = nats.connection().jetStreamManagement();
+      ensureStream(jsm);
+      ensureConsumer(jsm);
       initialized = true;
       log.info("NATS JetStream initialization completed");
     } catch (Exception exception) {
@@ -49,7 +55,7 @@ public class JetStreamInitializer {
     }
   }
 
-  private void ensureStream() throws IOException, JetStreamApiException {
+  private void ensureStream(JetStreamManagement jsm) throws IOException, JetStreamApiException {
     String name = config.stream().name();
     try {
       StreamInfo info = jsm.getStreamInfo(name);
@@ -63,6 +69,12 @@ public class JetStreamInitializer {
             config.stream().subjects(),
             info.getConfiguration().getSubjects());
       }
+      if (!DUPLICATE_WINDOW.equals(info.getConfiguration().getDuplicateWindow())) {
+        jsm.updateStream(
+            StreamConfiguration.builder(info.getConfiguration())
+                .duplicateWindow(DUPLICATE_WINDOW)
+                .build());
+      }
       return;
     } catch (JetStreamApiException e) {
       if (e.getErrorCode() != 404) {
@@ -74,12 +86,13 @@ public class JetStreamInitializer {
             .name(name)
             .subjects(config.stream().subjects())
             .storageType(StorageType.File)
+            .duplicateWindow(DUPLICATE_WINDOW)
             .build();
     jsm.addStream(streamConfig);
     log.info("Stream '{}' created with subjects={}", name, config.stream().subjects());
   }
 
-  private void ensureConsumer() throws IOException, JetStreamApiException {
+  private void ensureConsumer(JetStreamManagement jsm) throws IOException, JetStreamApiException {
     String stream = config.stream().name();
     String consumer = config.consumer().name();
     try {

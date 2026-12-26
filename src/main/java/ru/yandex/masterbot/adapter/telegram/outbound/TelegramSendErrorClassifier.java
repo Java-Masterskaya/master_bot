@@ -1,6 +1,8 @@
 package ru.yandex.masterbot.adapter.telegram.outbound;
 
+import java.time.Duration;
 import java.util.Objects;
+import java.util.Optional;
 import ru.yandex.masterbot.adapter.telegram.client.TelegramApiException;
 import ru.yandex.masterbot.port.MessengerSendException;
 import ru.yandex.masterbot.port.SendErrorClassifier;
@@ -37,6 +39,13 @@ public final class TelegramSendErrorClassifier implements SendErrorClassifier {
     }
 
     return SendFailureKind.TRANSIENT;
+  }
+
+  @Override
+  public Optional<Duration> retryAfter(MessengerSendException exception) {
+    return Optional.ofNullable(findTelegramException(exception))
+        .map(TelegramApiException::getRetryAfter)
+        .map(Duration::ofSeconds);
   }
 
   private TelegramApiException findTelegramException(Throwable exception) {

@@ -43,7 +43,7 @@ import ru.yandex.masterbot.test.AbstractIntegrationTest;
       "app.channels.yandex360.enabled=false",
       "app.channels.telegram.webhook.url=https://example.org/hook",
       "app.channels.telegram.webhook.secret-token=secret",
-      "app.nats.enabled=false"
+      "app.evaluation.enabled=false"
     })
 class TelegramWebhookIntegrationTest extends AbstractIntegrationTest {
   @Autowired private MockMvc mvc;

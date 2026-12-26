@@ -26,7 +26,7 @@ public interface EvaluationJobJpaRepository extends JpaRepository<EvaluationJobE
       UUID applicationId, Collection<EvaluationJobStatus> statuses);
 
   /**
-   * Переводит просроченные задания оценки в FAILED.
+   * Переводит активные задания оценки без результата в FAILED.
    *
    * @param now текущее время
    * @param deadline крайний срок выполнения задания
@@ -39,12 +39,11 @@ public interface EvaluationJobJpaRepository extends JpaRepository<EvaluationJobE
           UPDATE evaluation_jobs
           SET status = 'FAILED',
               updated_at = :now,
-              completed_at = :now,
               locked_at = NULL,
               locked_by = NULL,
               last_error = 'Evaluation timeout'
-          WHERE status = 'RUNNING'
-            AND locked_at < :deadline
+          WHERE status IN ('PENDING', 'RUNNING', 'RETRY')
+            AND COALESCE(locked_at, created_at) < :deadline
           """,
       nativeQuery = true)
   int failExpiredJobs(@Param("now") Instant now, @Param("deadline") Instant deadline);

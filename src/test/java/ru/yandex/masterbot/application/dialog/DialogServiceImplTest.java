@@ -257,15 +257,29 @@ class DialogServiceImplTest {
     when(stateStore.find(KEY)).thenReturn(Optional.of(completedReviewState()));
     when(appProperties.evaluation()).thenReturn(new AppProperties.Evaluation(true));
 
-    Application application = Application.create(UUID.randomUUID(), 42, "DIALOG");
-    when(applicationService.create(any(), eq("DIALOG"), any())).thenReturn(application);
+    Application application = Application.create(UUID.randomUUID(), 42, "TELEGRAM");
+    when(applicationService.create(any(), eq("TELEGRAM"), any())).thenReturn(application);
 
     service.onEvent(button("update-submit", "submit", "v7"));
 
-    verify(applicationService).create(any(), eq("DIALOG"), any());
+    verify(applicationService).create(any(), eq("TELEGRAM"), any());
     verify(stateStore).delete(KEY);
     verify(evaluationApplicationService).restartEvaluation(application.id());
     verifyNoInteractions(outboxStore);
+  }
+
+  @Test
+  void savesYandexChannelAsApplicationSource() {
+    ChannelUserRef user = new ChannelUserRef(Channel.YANDEX360, USER_ID, CHAT_ID, "Test User");
+    when(channelRegistry.capabilities(Channel.YANDEX360)).thenReturn(TEST_CAPABILITIES);
+    when(stateStore.find(new DialogKey(Channel.YANDEX360, USER_ID)))
+        .thenReturn(Optional.of(completedReviewState(user)));
+    when(appProperties.evaluation()).thenReturn(new AppProperties.Evaluation(false));
+
+    service.onEvent(
+        new IncomingEvent.ButtonPress(Channel.YANDEX360, "update-submit", user, "submit", "v7"));
+
+    verify(applicationService).create(any(), eq("YANDEX360"), any());
   }
 
   @Test
@@ -286,6 +300,10 @@ class DialogServiceImplTest {
   }
 
   private DialogState completedReviewState() {
+    return completedReviewState(USER);
+  }
+
+  private DialogState completedReviewState(ChannelUserRef user) {
     List<String> answers =
         List.of(
             "Отчёты",
@@ -296,14 +314,15 @@ class DialogServiceImplTest {
             "Один месяц",
             "user@example.org");
 
-    DialogState state = briefDialog.start(TARGET, NOW).newState();
+    DialogState state =
+        briefDialog.start(new Target(user.channel(), user.chatId()), NOW).newState();
 
     for (int i = 0; i < answers.size(); i++) {
       state =
           briefDialog
               .handle(
                   state,
-                  text("answer-" + i, answers.get(i)),
+                  new IncomingEvent.Text(user.channel(), "answer-" + i, user, answers.get(i)),
                   NOW.plusSeconds(i + 1),
                   TEST_CAPABILITIES)
               .newState();

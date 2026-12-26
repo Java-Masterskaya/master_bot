@@ -12,26 +12,20 @@ import ru.yandex.masterbot.domain.requester.Requester;
 @Component
 public class IntakeApplicationMapper {
 
-  /**
-   * Собирает валидный доменный бриф из HTTP-запроса.
-   *
-   * <p>Конструктор {@link Brief} проверит каждое поле через {@link BriefField#isValid}; при
-   * невалидном значении бросит {@link IllegalArgumentException}. Это ловит {@code IntakeController}
-   * (или {@code @RestControllerAdvice}) и возвращает 422.
-   */
+  /** Собирает бриф из запроса, прошедшего проверку; пробелы по краям убирает, как бот. */
   public Brief toBrief(@NonNull IntakeApplicationRequest request) {
     Map<BriefField, String> answers = new EnumMap<>(BriefField.class);
-    answers.put(BriefField.PROJECT_NAME, request.getProjectName());
-    answers.put(BriefField.CUSTOMER_ORGANIZATION, request.getCustomerOrganization());
-    answers.put(BriefField.PRODUCT_DESCRIPTION, request.getProductDescription());
-    answers.put(BriefField.EXPECTED_RESULT_MVP, request.getExpectedResultMvp());
-    answers.put(BriefField.TECH_STACK_REQUIREMENTS, request.getTechStackRequirements());
-    answers.put(BriefField.DEADLINE_TEXT, request.getDeadlineText());
-    answers.put(BriefField.CUSTOMER_CONTACT, request.getCustomerContact());
+    answers.put(BriefField.PROJECT_NAME, request.getProjectName().trim());
+    answers.put(BriefField.CUSTOMER_ORGANIZATION, request.getCustomerOrganization().trim());
+    answers.put(BriefField.PRODUCT_DESCRIPTION, request.getProductDescription().trim());
+    answers.put(BriefField.EXPECTED_RESULT_MVP, request.getExpectedResultMvp().trim());
+    answers.put(BriefField.TECH_STACK_REQUIREMENTS, request.getTechStackRequirements().trim());
+    answers.put(BriefField.DEADLINE_TEXT, request.getDeadlineText().trim());
+    answers.put(BriefField.CUSTOMER_CONTACT, request.getCustomerContact().trim());
     return new Brief(answers);
   }
 
   public Requester toRequester(IntakeApplicationRequest request) {
-    return new Requester("LANDING", null, null, request.getCustomerOrganization());
+    return new Requester("LANDING", null, null, request.getCustomerOrganization().trim());
   }
 }

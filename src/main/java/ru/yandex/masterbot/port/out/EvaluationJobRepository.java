@@ -27,10 +27,10 @@ public interface EvaluationJobRepository {
   void save(EvaluationJob job);
 
   /**
-   * Переводит просроченные выполняющиеся задания в FAILED.
+   * Переводит активные задания, не получившие результат до крайнего срока, в FAILED.
    *
    * @param now текущее время
-   * @param deadline предельное время блокировки
+   * @param deadline задания, начатые раньше этого момента, считаются просроченными
    * @return количество завершённых с ошибкой заданий
    */
   int failExpiredJobs(Instant now, Instant deadline);

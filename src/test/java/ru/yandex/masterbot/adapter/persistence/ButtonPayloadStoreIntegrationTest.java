@@ -99,7 +99,7 @@ class ButtonPayloadStoreIntegrationTest extends AbstractIntegrationTest {
     String schema = "tg02_" + UUID.randomUUID().toString().replace("-", "");
     try (Connection connection = dataSource.getConnection();
         Statement statement = connection.createStatement()) {
-      Flyway.configure().dataSource(dataSource).defaultSchema(schema).target("1").load().migrate();
+      Flyway.configure().dataSource(dataSource).defaultSchema(schema).target("5").load().migrate();
       statement.execute(
           "INSERT INTO "
               + schema

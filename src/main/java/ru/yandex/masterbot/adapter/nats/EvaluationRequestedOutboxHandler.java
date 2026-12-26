@@ -2,7 +2,6 @@ package ru.yandex.masterbot.adapter.nats;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.nats.client.JetStream;
 import io.nats.client.JetStreamApiException;
 import io.nats.client.PublishOptions;
 import java.io.IOException;
@@ -16,7 +15,7 @@ import ru.yandex.masterbot.port.SendFailureKind;
 
 /** Публикует задания оценки в NATS JetStream. */
 @Component
-@ConditionalOnProperty(name = "app.nats.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "app.evaluation.enabled", havingValue = "true")
 public class EvaluationRequestedOutboxHandler implements OutboxHandler {
 
   private static final String EVENT_TYPE = "evaluation.requested";
@@ -24,11 +23,11 @@ public class EvaluationRequestedOutboxHandler implements OutboxHandler {
   private static final String SCHEMA_VERSION_PATTERN = "^1\\.\\d+$";
   private static final int MAX_TEXT_LENGTH = 100_000;
 
-  private final JetStream jetStream;
+  private final NatsConnector nats;
   private final ObjectMapper objectMapper;
 
-  public EvaluationRequestedOutboxHandler(JetStream jetStream, ObjectMapper objectMapper) {
-    this.jetStream = jetStream;
+  public EvaluationRequestedOutboxHandler(NatsConnector nats, ObjectMapper objectMapper) {
+    this.nats = nats;
     this.objectMapper = objectMapper;
   }
 
@@ -42,10 +41,11 @@ public class EvaluationRequestedOutboxHandler implements OutboxHandler {
     EvaluationRequest request = readRequest(event);
 
     try {
-      jetStream.publish(
-          SUBJECT,
-          event.payloadJson().getBytes(StandardCharsets.UTF_8),
-          PublishOptions.builder().messageId(request.jobId().toString()).build());
+      nats.jetStream()
+          .publish(
+              SUBJECT,
+              event.payloadJson().getBytes(StandardCharsets.UTF_8),
+              PublishOptions.builder().messageId(request.jobId().toString()).build());
     } catch (IOException | JetStreamApiException | IllegalStateException exception) {
       throw new DeliveryException(
           SendFailureKind.TRANSIENT, "Failed to publish evaluation request", exception);

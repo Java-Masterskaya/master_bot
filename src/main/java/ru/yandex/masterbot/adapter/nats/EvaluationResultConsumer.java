@@ -2,7 +2,6 @@ package ru.yandex.masterbot.adapter.nats;
 
 import com.fasterxml.jackson.core.JacksonException;
 import com.fasterxml.jackson.databind.ObjectMapper;
-import io.nats.client.JetStream;
 import io.nats.client.JetStreamApiException;
 import io.nats.client.JetStreamSubscription;
 import io.nats.client.Message;
@@ -19,23 +18,23 @@ import ru.yandex.masterbot.config.AppProperties;
 
 /** Читает результаты из durable-консьюмера JetStream. */
 @Component
-@ConditionalOnProperty(name = "app.nats.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "app.evaluation.enabled", havingValue = "true")
 public class EvaluationResultConsumer {
 
   private static final Logger log = LoggerFactory.getLogger(EvaluationResultConsumer.class);
 
-  private final JetStream jetStream;
+  private final NatsConnector nats;
   private final AppProperties.Nats config;
   private final ObjectMapper objectMapper;
   private final EvaluationResultService results;
   private JetStreamSubscription subscription;
 
   public EvaluationResultConsumer(
-      JetStream jetStream,
+      NatsConnector nats,
       AppProperties properties,
       ObjectMapper objectMapper,
       EvaluationResultService results) {
-    this.jetStream = jetStream;
+    this.nats = nats;
     this.config = properties.nats();
     this.objectMapper = objectMapper;
     this.results = results;
@@ -46,9 +45,10 @@ public class EvaluationResultConsumer {
     try {
       if (subscription == null || !subscription.isActive()) {
         subscription =
-            jetStream.subscribe(
-                config.consumer().filterSubject(),
-                PullSubscribeOptions.bind(config.stream().name(), config.consumer().name()));
+            nats.jetStream()
+                .subscribe(
+                    config.consumer().filterSubject(),
+                    PullSubscribeOptions.bind(config.stream().name(), config.consumer().name()));
       }
       for (Message message : subscription.fetch(1, Duration.ofMillis(500))) {
         consume(message);

@@ -259,7 +259,8 @@ public class DialogServiceImpl implements DialogService {
   }
 
   private Application createApplication(IncomingEvent event, SubmitApplication intent) {
-    Application application = applicationService.create(intent.brief(), "DIALOG", requester(event));
+    Application application =
+        applicationService.create(intent.brief(), event.channel().name(), requester(event));
 
     if (appProperties.evaluation().enabled()) {
       evaluationApplicationService.restartEvaluation(application.id());

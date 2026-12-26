@@ -1,7 +1,6 @@
 package ru.yandex.masterbot.application.notification;
 
 import java.util.List;
-import java.util.Locale;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
@@ -89,12 +88,7 @@ public class ApplicationNotificationListener {
     if (channel == null || channel.isBlank()) {
       throw new IllegalArgumentException("Notification channel is required for a nonempty address");
     }
-    String name = channel.toUpperCase(Locale.ROOT);
-    // В Requester может быть указан TELEMOST, а в реестре канал называется YANDEX360
-    if (name.equals("TELEMOST")) {
-      name = Channel.YANDEX360.name();
-    }
-    return new Target(Channel.valueOf(name), chatId);
+    return new Target(Channel.fromName(channel), chatId);
   }
 
   private void enqueue(String type, Target target, String text, String key) {

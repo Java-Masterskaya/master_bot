@@ -22,7 +22,7 @@ services:
       - "127.0.0.1:4222:4222"
       - "127.0.0.1:8222:8222"
     volumes:
-      - nats_data:/data
+      - master_bot_nats_data:/data
     healthcheck:
       test: [ "CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:8222/healthz?js-enabled-only=true" ]
       interval: 5s
@@ -38,19 +38,24 @@ services:
       DB_USER: ${DB_USER:-dbuser}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       NATS_URL: nats://nats:4222
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
-      INTAKE_TOKEN: ${INTAKE_TOKEN:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
+      INTAKE_TOKEN: ${INTAKE_TOKEN:?Set INTAKE_TOKEN in .env}
       TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-false}
+      TELEGRAM_URL: ${TELEGRAM_URL:-https://api.telegram.org}
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
       TELEGRAM_MODE: ${TELEGRAM_MODE:-polling}
       TELEGRAM_WEBHOOK_URL: ${TELEGRAM_WEBHOOK_URL:-}
       TELEGRAM_WEBHOOK_SECRET: ${TELEGRAM_WEBHOOK_SECRET:-}
       YANDEX360_ENABLED: ${YANDEX360_ENABLED:-false}
+      YANDEX360_URL: ${YANDEX360_URL:-https://botapi.messenger.yandex.net/bot/v1}
       YANDEX360_TOKEN: ${YANDEX360_TOKEN:-}
       YANDEX360_MODE: ${YANDEX360_MODE:-polling}
       MANAGERS_CHAT_CHANNEL: ${MANAGERS_CHAT_CHANNEL:-yandex360}
       MANAGERS_CHAT_ID: ${MANAGERS_CHAT_ID:-}
-      EVALUATION_ENABLED: ${EVALUATION_ENABLED:-false}
+      EVALUATION_ENABLED: ${EVALUATION_ENABLED:-true}
+      EVALUATION_TIMEOUT_MINUTES: ${EVALUATION_TIMEOUT_MINUTES:-60}
+      OUTBOX_MAX_RETRY_DELAY: ${OUTBOX_MAX_RETRY_DELAY:-PT5M}
+      OUTBOX_MAX_AGE: ${OUTBOX_MAX_AGE:-PT24H}
     ports:
       - "8080:8080"
     depends_on:
@@ -70,11 +75,24 @@ services:
     stop_grace_period: 30s
     environment:
       KODIK_API_KEY: ${KODIK_API_KEY:-}
-      NATS_URL: ${EVALUATOR_NATS_URL:-}
+      KODIK_BASE_URL: ${KODIK_BASE_URL:-https://api.kodikrouter.ru/v1}
+      NATS_URL: ${EVALUATOR_NATS_URL:-nats://nats:4222}
       EVALUATOR_PARALLELISM: ${EVALUATOR_PARALLELISM:-1}
     ports:
       - "127.0.0.1:8000:8000"
+    depends_on:
+      nats:
+        condition: service_healthy
+    # Стрим EVAL создаёт приложение, оценщик ждёт его.
+    healthcheck:
+      start_period: 120s
+
+  mocks:
+    build: ./mocks
+    profiles: [ "mock" ]
+    ports:
+      - "127.0.0.1:8090:8090"
 
 volumes:
   master_bot_db_data:
-  nats_data:
+  master_bot_nats_data:

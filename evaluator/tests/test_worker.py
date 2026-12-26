@@ -1,8 +1,11 @@
 import asyncio
+import json
+from pathlib import Path
 from uuid import uuid4
 
 import nats
 import pytest
+from jsonschema import Draft202012Validator
 from nats.js.api import AckPolicy, ConsumerConfig, StreamConfig
 from testcontainers.core.container import DockerContainer
 from testcontainers.core.wait_strategies import LogMessageWaitStrategy
@@ -17,6 +20,8 @@ from brief_service.worker import (
     EvaluationWorker,
     WorkerSettings,
 )
+
+CONTRACTS = Path(__file__).resolve().parents[2] / "contracts" / "eval"
 
 
 @pytest.fixture(scope="module")
@@ -132,6 +137,37 @@ def test_final_attempt_publishes_failed_result(nats_url):
             assert result.errors[0].code == "pipeline"
             assert attempts == [requests.jobId] * 3
             await response.ack()
+        finally:
+            worker.stopping.set()
+            await asyncio.wait_for(task, timeout=10)
+            await js.delete_key_value(RESULT_CACHE)
+            await js.delete_stream(STREAM)
+            await client.close()
+
+    asyncio.run(scenario())
+
+
+def test_worker_accepts_contract_request_and_answers_by_result_schema(nats_url):
+    async def scenario():
+        client = await nats.connect(nats_url)
+        js = client.jetstream()
+        await js.add_stream(StreamConfig(name=STREAM, subjects=[REQUESTS, RESULTS]))
+        results = await js.pull_subscribe(RESULTS, durable="test-results", stream=STREAM)
+        received = []
+
+        def fake(request):
+            received.append(request)
+            return success(request)
+
+        worker = EvaluationWorker(WorkerSettings(nats_url), fake)
+        task = asyncio.create_task(worker.run())
+        try:
+            example = (CONTRACTS / "examples" / "request.success.json").read_bytes()
+            await js.publish(REQUESTS, example)
+            response, = await results.fetch(1, timeout=12)
+            assert received[0].model_dump(mode="json") == json.loads(example)
+            schema = json.loads((CONTRACTS / "eval.results.v1.json").read_text(encoding="utf-8"))
+            Draft202012Validator(schema).validate(json.loads(response.data))
         finally:
             worker.stopping.set()
             await asyncio.wait_for(task, timeout=10)

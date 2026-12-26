@@ -81,6 +81,9 @@ app:
     consumer:
       name: results
       filter-subject: eval.results.v1
+  outbox:
+    max-retry-delay: ${OUTBOX_MAX_RETRY_DELAY:PT5M}
+    max-age: ${OUTBOX_MAX_AGE:PT24H}
   polling:
     initial-backoff: 1s
     max-backoff: 30s
@@ -106,5 +109,5 @@ app:
     chat-id: ${MANAGERS_CHAT_ID:}
   evaluation:
     enabled: ${EVALUATION_ENABLED:false}
-    timeout-minutes: 10
+    timeout-minutes: ${EVALUATION_TIMEOUT_MINUTES:60}
     watchdog-interval-ms: 60000

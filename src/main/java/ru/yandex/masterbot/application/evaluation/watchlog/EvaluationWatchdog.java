@@ -10,7 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import ru.yandex.masterbot.port.out.EvaluationJobRepository;
 
-/** Завершает задания оценки, которые слишком долго находятся в RUNNING. */
+/** Завершает задания оценки, которые слишком долго остаются без результата. */
 @Slf4j
 @Service
 @RequiredArgsConstructor
@@ -19,7 +19,7 @@ public class EvaluationWatchdog {
   private final EvaluationJobRepository evaluationJobRepository;
   private final Clock clock;
 
-  @Value("${app.evaluation.timeout-minutes:10}")
+  @Value("${app.evaluation.timeout-minutes:60}")
   private long timeoutMinutes;
 
   /** Переводит просроченные задания в FAILED. */

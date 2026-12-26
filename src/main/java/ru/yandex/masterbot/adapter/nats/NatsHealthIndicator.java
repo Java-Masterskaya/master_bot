@@ -2,7 +2,6 @@ package ru.yandex.masterbot.adapter.nats;
 
 import io.nats.client.Connection;
 import io.nats.client.JetStreamApiException;
-import io.nats.client.JetStreamManagement;
 import java.io.IOException;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -13,30 +12,33 @@ import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.config.AppProperties;
 
 @Component("nats")
-@ConditionalOnProperty(name = "app.nats.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "app.evaluation.enabled", havingValue = "true")
 public class NatsHealthIndicator implements HealthIndicator {
   private static final Logger log = LoggerFactory.getLogger(NatsHealthIndicator.class);
 
-  private final Connection connection;
-  private final JetStreamManagement jsm;
+  private final NatsConnector nats;
   private final AppProperties.Nats config;
 
-  public NatsHealthIndicator(
-      Connection connection, JetStreamManagement jsm, AppProperties properties) {
-    this.connection = connection;
-    this.jsm = jsm;
+  public NatsHealthIndicator(NatsConnector nats, AppProperties properties) {
+    this.nats = nats;
     this.config = properties.nats();
   }
 
   @Override
   public Health health() {
+    Connection connection;
+    try {
+      connection = nats.connection();
+    } catch (IOException e) {
+      return Health.down().withDetail("natsStatus", "NOT_CONNECTED").build();
+    }
     Connection.Status status = connection.getStatus();
     if (status != Connection.Status.CONNECTED) {
       return Health.down().withDetail("natsStatus", status.name()).build();
     }
 
     try {
-      jsm.getStreamInfo(config.stream().name());
+      connection.jetStreamManagement().getStreamInfo(config.stream().name());
     } catch (JetStreamApiException | IOException e) {
       log.warn("JetStream health probe failed: stream={}", config.stream().name(), e);
       return Health.down()
