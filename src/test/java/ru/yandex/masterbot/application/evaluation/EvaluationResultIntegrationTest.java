@@ -58,6 +58,27 @@ class EvaluationResultIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  void marksDegradedEvaluationInNotification() {
+    UUID id = createJob();
+
+    service.accept(
+        mapper
+            .createObjectNode()
+            .put("schemaVersion", "1.0")
+            .put("jobId", id.toString())
+            .put("status", "DONE")
+            .put("recommendation", "accept")
+            .put("degraded", true));
+
+    assertThat(
+            jdbc.queryForObject(
+                "SELECT text FROM outbox WHERE idempotency_key = ?",
+                String.class,
+                "evaluation:" + id + ":completed"))
+        .contains("Оценка неполная");
+  }
+
+  @Test
   void failedResultReleasesJobWithoutCompletionTimestamp() {
     UUID id = createJob();
     service.accept(

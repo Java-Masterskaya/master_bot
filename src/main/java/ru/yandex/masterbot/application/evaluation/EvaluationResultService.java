@@ -48,14 +48,24 @@ public class EvaluationResultService {
     var job =
         jdbc.sql(
                 """
-                SELECT j.status, a.number FROM evaluation_jobs j
+                SELECT j.status, a.number,
+                  EXISTS (SELECT 1 FROM evaluation_results r WHERE r.job_id = j.id) AS has_result,
+                  EXISTS (SELECT 1 FROM evaluation_jobs newer
+                          WHERE newer.application_id = j.application_id
+                            AND newer.created_at > j.created_at) AS restarted
+                FROM evaluation_jobs j
                 JOIN applications a ON a.id = j.application_id
                 WHERE j.id = :id FOR UPDATE OF j
                 """)
             .param("id", jobId)
-            .query((rs, row) -> new Job(rs.getString("status"), rs.getLong("number")))
+            .query((rs, row) ->
+                new Job(
+                    rs.getString("status"),
+                    rs.getLong("number"),
+                    rs.getBoolean("has_result"),
+                    rs.getBoolean("restarted")))
             .optional();
-    if (job.isEmpty() || Set.of("COMPLETED", "FAILED").contains(job.get().status())) {
+    if (job.isEmpty() || !job.get().acceptsResult()) {
       return;
     }
     int inserted =
@@ -111,10 +121,22 @@ public class EvaluationResultService {
       }
     }
     JsonNode questions = result.path("questions");
-    return text.append("\nВопросов: ")
-        .append(questions.isArray() ? questions.size() : 0)
-        .toString();
+    text.append("\nВопросов: ").append(questions.isArray() ? questions.size() : 0);
+    if (result.path("degraded").asBoolean()) {
+      text.append("\nОценка неполная: часть шагов не выполнена.");
+    }
+    return text.toString();
   }
 
-  private record Job(String status, long number) {}
+  private record Job(String status, long number, boolean hasResult, boolean restarted) {
+
+    /** Сторож закрывает задание без результата, поэтому опоздавший ответ ещё нужен. */
+    boolean acceptsResult() {
+      return switch (status) {
+        case "COMPLETED" -> false;
+        case "FAILED" -> !hasResult && !restarted;
+        default -> true;
+      };
+    }
+  }
 }
