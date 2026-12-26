@@ -14,5 +14,7 @@ public interface ApplicationStatsQuery {
       Map<String, Long> bySource,
       long last7Days,
       long last30Days,
-      Long medianTimeToDecisionSeconds) {}
+      Long medianTimeToDecisionSeconds,
+      Map<String, Long> byRecommendation,
+      long totalTokens) {}
 }

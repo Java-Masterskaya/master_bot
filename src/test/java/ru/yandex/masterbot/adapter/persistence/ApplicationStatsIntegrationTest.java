@@ -3,6 +3,7 @@ package ru.yandex.masterbot.adapter.persistence;
 import static org.assertj.core.api.Assertions.assertThat;
 
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -50,6 +51,66 @@ class ApplicationStatsIntegrationTest extends AbstractIntegrationTest {
   @Test
   void medianIsNullWhenThereAreNoDecisions() {
     assertThat(statsQuery.read(Instant.EPOCH).medianTimeToDecisionSeconds()).isNull();
+  }
+
+  @Test
+  void countsLatestSuccessfulRecommendationPerApplicationAndAllTokens() {
+    UUID reevaluated = insert("LANDING", "NEW", "2026-11-22T12:00:00Z");
+    evaluation(reevaluated, "COMPLETED", 30, "DONE", "accept", 100, 20);
+    evaluation(reevaluated, "COMPLETED", 20, "DONE", "reject", 100, 20);
+    evaluation(reevaluated, "FAILED", 10, "FAILED", null, 7, 0);
+    evaluation(
+        insert("LANDING", "NEW", "2026-11-22T12:00:00Z"), "COMPLETED", 5, "DONE", "reject", 1, 1);
+    insert("LANDING", "NEW", "2026-11-22T12:00:00Z");
+
+    var stats = statsQuery.read(Instant.parse("2026-11-29T12:00:00Z"));
+
+    assertThat(stats.byRecommendation()).containsExactlyInAnyOrderEntriesOf(Map.of("reject", 2L));
+    assertThat(stats.totalTokens()).isEqualTo(249);
+  }
+
+  @Test
+  void hasNoRecommendationsAndTokensWithoutEvaluations() {
+    var stats = statsQuery.read(Instant.EPOCH);
+
+    assertThat(stats.byRecommendation()).isEmpty();
+    assertThat(stats.totalTokens()).isZero();
+  }
+
+  private void evaluation(
+      UUID application,
+      String jobStatus,
+      int ageMinutes,
+      String resultStatus,
+      String recommendation,
+      int promptTokens,
+      int completionTokens) {
+    UUID job = UUID.randomUUID();
+    jdbc.update(
+        """
+        INSERT INTO evaluation_jobs (id, application_id, request_payload, status, created_at,
+                                     completed_at)
+        VALUES (?, ?, '{}'::jsonb, ?, now() - ? * interval '1 minute',
+                CASE WHEN ? = 'COMPLETED' THEN now() END)
+        """,
+        job,
+        application,
+        jobStatus,
+        ageMinutes,
+        jobStatus);
+    jdbc.update(
+        """
+        INSERT INTO evaluation_results (job_id, result_payload, created_at)
+        VALUES (?, jsonb_build_object('status', ?::text, 'recommendation', ?::text, 'usage',
+                     jsonb_build_object('promptTokens', ?::int, 'completionTokens', ?::int)),
+                now() - ? * interval '1 minute')
+        """,
+        job,
+        resultStatus,
+        recommendation,
+        promptTokens,
+        completionTokens,
+        ageMinutes);
   }
 
   private UUID insert(String source, String status, String createdAt) {
