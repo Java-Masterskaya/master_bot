@@ -38,8 +38,8 @@ services:
       DB_USER: ${DB_USER:-dbuser}
       DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env}
       NATS_URL: nats://nats:4222
-      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
-      INTAKE_TOKEN: ${INTAKE_TOKEN:-}
+      ADMIN_TOKEN: ${ADMIN_TOKEN:?Set ADMIN_TOKEN in .env}
+      INTAKE_TOKEN: ${INTAKE_TOKEN:?Set INTAKE_TOKEN in .env}
       TELEGRAM_ENABLED: ${TELEGRAM_ENABLED:-false}
       TELEGRAM_TOKEN: ${TELEGRAM_TOKEN:-}
       TELEGRAM_MODE: ${TELEGRAM_MODE:-polling}
@@ -50,7 +50,10 @@ services:
       YANDEX360_MODE: ${YANDEX360_MODE:-polling}
       MANAGERS_CHAT_CHANNEL: ${MANAGERS_CHAT_CHANNEL:-yandex360}
       MANAGERS_CHAT_ID: ${MANAGERS_CHAT_ID:-}
-      EVALUATION_ENABLED: ${EVALUATION_ENABLED:-false}
+      EVALUATION_ENABLED: ${EVALUATION_ENABLED:-true}
+      EVALUATION_TIMEOUT_MINUTES: ${EVALUATION_TIMEOUT_MINUTES:-60}
+      OUTBOX_MAX_RETRY_DELAY: ${OUTBOX_MAX_RETRY_DELAY:-PT5M}
+      OUTBOX_MAX_AGE: ${OUTBOX_MAX_AGE:-PT24H}
     ports:
       - "8080:8080"
     depends_on:
@@ -70,10 +73,16 @@ services:
     stop_grace_period: 30s
     environment:
       KODIK_API_KEY: ${KODIK_API_KEY:-}
-      NATS_URL: ${EVALUATOR_NATS_URL:-}
+      NATS_URL: ${EVALUATOR_NATS_URL:-nats://nats:4222}
       EVALUATOR_PARALLELISM: ${EVALUATOR_PARALLELISM:-1}
     ports:
       - "127.0.0.1:8000:8000"
+    depends_on:
+      nats:
+        condition: service_healthy
+    # Стрим EVAL создаёт приложение, оценщик ждёт его.
+    healthcheck:
+      start_period: 120s
 
 volumes:
   master_bot_db_data:

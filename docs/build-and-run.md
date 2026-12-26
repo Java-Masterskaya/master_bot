@@ -88,7 +88,7 @@ set +a # Отключить режим добавления переменных
 
 ### Запуск всего окружения в Docker
 
-Compose запускает **PostgreSQL + NATS (JetStream) + приложение**. Для контейнера
+Compose запускает **PostgreSQL + NATS (JetStream) + приложение + оценщик**. Для контейнера
 приложения адреса базы и NATS задаются внутри сети Compose автоматически.
 Здесь используется только `.env`, профиль `local` не нужен.
 
@@ -102,7 +102,7 @@ docker compose up --build -d # Сборка и запуск контейнеро
 ```
 
 ```bash
-docker compose ps # Проверить что статус контейнера 'running'
+docker compose ps # Все четыре сервиса должны стать 'healthy'
 ```
 
 > ⚠️ При изменении `DB_USER` или `DB_PASSWORD` существующий том PostgreSQL не

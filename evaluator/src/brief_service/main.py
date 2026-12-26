@@ -40,7 +40,7 @@ app = FastAPI(lifespan=lifespan)
 @app.get("/healthz")
 def health(request: Request) -> dict[str, str]:
     worker = request.app.state.worker
-    if worker is not None and not worker.healthy():
+    if worker is None or not worker.healthy():
         raise HTTPException(status_code=503, detail="NATS worker unavailable")
     return {"status": "ok"}
 
