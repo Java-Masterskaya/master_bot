@@ -25,6 +25,7 @@ from brief_service.evaluation_contract import (
 
 logger = logging.getLogger(__name__)
 MODEL = "openai/gpt-4o-mini"
+DEFAULT_BASE_URL = "https://api.kodikrouter.ru/v1"
 
 
 def record_failure(errors, code, error):
@@ -49,7 +50,7 @@ def create_llm(counter):
         raise ValueError("KODIK_API_KEY is empty")
     return ChatOpenAI(
         api_key=api_key,
-        base_url="https://api.kodikrouter.ru/v1",
+        base_url=os.getenv("KODIK_BASE_URL") or DEFAULT_BASE_URL,
         model=MODEL,
         temperature=0,
         max_tokens=2048,
