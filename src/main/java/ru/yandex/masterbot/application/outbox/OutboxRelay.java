@@ -29,6 +29,10 @@ public class OutboxRelay {
   private static final int BATCH_SIZE = 10;
   private static final Duration INITIAL_RETRY_DELAY = Duration.ofSeconds(5);
   private static final int MAX_BACKOFF_SHIFT = 20;
+
+  /** Событие могло сутки ждать включения канала, поэтому одного возраста для отказа мало. */
+  private static final int MIN_ATTEMPTS_BEFORE_EXPIRY = 10;
+
   private static final long DEFERRED_RETRY_DELAY_MILLIS = 30_000;
 
   private final OutboxStore store;
@@ -103,7 +107,9 @@ public class OutboxRelay {
       SendFailureKind kind,
       String error,
       Optional<Duration> retryAfter) {
-    boolean expired = !clock.instant().isBefore(event.createdAt().plus(maxAge));
+    boolean expired =
+        attempts > MIN_ATTEMPTS_BEFORE_EXPIRY
+            && !clock.instant().isBefore(event.createdAt().plus(maxAge));
     if (kind == SendFailureKind.PERMANENT || expired) {
       store.update(event.id(), "FAILED", attempts, 0, error);
       return;

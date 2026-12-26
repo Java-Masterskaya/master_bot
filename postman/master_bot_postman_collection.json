@@ -254,7 +254,7 @@
 								"applications"
 							]
 						},
-						"description": "Согласно §9.2 «Intake API для лендинга»: минимум — описание ≥ 30 символов и хотя бы один контакт. «Коротко» — 7 символов, поэтому ожидается 422 (ошибка валидации)."
+						"description": "Согласно §9.2 «Intake API для лендинга»: минимум — все 7 полей брифа, правила те же, что у бота (§6). «Коротко» — 7 символов, а описание должно быть не короче 30, поэтому ожидается 422 с fieldErrors."
 					},
 					"response": []
 				},
@@ -580,7 +580,7 @@
 								}
 							]
 						},
-						"description": "Согласно §9.1 «Admin API»: limit ≤ 100. limit=101 — ошибка валидации, ожидается 422 с fieldErrors в ProblemDetail."
+						"description": "Согласно §9.1 «Admin API»: limit ≤ 100. limit=101 — ошибка валидации, ожидается 422 с ProblemDetail."
 					},
 					"response": []
 				},
@@ -900,7 +900,7 @@
 								"{{applicationId}}"
 							]
 						},
-						"description": "Ручной шаг для получения 202 на следующем запросе. Согласно §8.5 и §9.1 активным считается задание в статусе PENDING, RUNNING или RETRY; перезапуск при активном задании даёт 409. Чтобы разблокировать перезапуск, активное задание нужно завершить в COMPLETED или FAILED.\n\nВ БД CHECK chk_evaluation_jobs_status допускает статусы: PENDING, RUNNING, RETRY, COMPLETED, FAILED. Терминальный успешный — COMPLETED (НЕ DONE: DONE — это статус в NATS-сообщении результата eval.results.v1, §8.3 «Контракт сообщений»).\n\nВыполните в БД (вне Postman):\n\n``` sql\nUPDATE \"db\".\"evaluation_jobs\"\nSET \"status\" = 'COMPLETED',\n    \"completed_at\" = now(),\n    \"locked_at\" = NULL,\n    \"locked_by\" = NULL\nWHERE \"application_id\" = '{{applicationId}}'\n  AND \"status\" IN ('PENDING','RUNNING','RETRY');\n\n ```\n\nЕсли колонка completed_at в вашей схеме называется иначе — проверьте information_schema.columns и подставьте имя. Альтернативы: запустить Python-оценщик (он завершит задание сам, §8.4 «Python-оценщик»); либо дождаться сторожа EV-04 (§8.2) — он переводит RUNNING с истёкшим locked_at в FAILED через timeout-minutes + watchdog-interval-ms, после чего SQL не нужен.\n\nСам этот GET лишь проверяет, что заявка доступна и активного задания больше нет (если в ответе есть блок evaluation.status)."
+						"description": "Ручной шаг для получения 202 на следующем запросе. Согласно §8.5 и §9.1 активным считается задание в статусе PENDING, RUNNING или RETRY; перезапуск при активном задании даёт 409. Чтобы разблокировать перезапуск, активное задание нужно завершить в COMPLETED или FAILED.\n\nВ БД CHECK chk_evaluation_jobs_status допускает статусы: PENDING, RUNNING, RETRY, COMPLETED, FAILED. Терминальный успешный — COMPLETED (НЕ DONE: DONE — это статус в NATS-сообщении результата eval.results.v1, §8.3 «Контракт сообщений»).\n\nВыполните в БД (вне Postman):\n\n``` sql\nUPDATE \"db\".\"evaluation_jobs\"\nSET \"status\" = 'COMPLETED',\n    \"completed_at\" = now(),\n    \"locked_at\" = NULL,\n    \"locked_by\" = NULL\nWHERE \"application_id\" = '{{applicationId}}'\n  AND \"status\" IN ('PENDING','RUNNING','RETRY');\n\n ```\n\nЕсли колонка completed_at в вашей схеме называется иначе — проверьте information_schema.columns и подставьте имя. Альтернативы: запустить Python-оценщик (он завершит задание сам, §8.4 «Python-оценщик»); либо дождаться сторожа EV-04 (§8.2) — он переводит в FAILED любое активное задание, которое не получило результат за EVALUATION_TIMEOUT_MINUTES (по умолчанию 60), после чего SQL не нужен.\n\nСам этот GET лишь проверяет, что заявка доступна и активного задания больше нет (если в ответе есть блок evaluation.status)."
 					},
 					"response": []
 				},

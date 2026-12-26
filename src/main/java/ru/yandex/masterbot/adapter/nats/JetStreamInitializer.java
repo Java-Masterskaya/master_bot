@@ -7,6 +7,7 @@ import io.nats.client.api.StorageType;
 import io.nats.client.api.StreamConfiguration;
 import io.nats.client.api.StreamInfo;
 import java.io.IOException;
+import java.time.Duration;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -20,6 +21,9 @@ import ru.yandex.masterbot.config.AppProperties;
 @ConditionalOnProperty(name = "app.evaluation.enabled", havingValue = "true")
 public class JetStreamInitializer {
   private static final Logger log = LoggerFactory.getLogger(JetStreamInitializer.class);
+
+  /** Больше паузы между повторами outbox, иначе повтор публикации станет новым заданием. */
+  private static final Duration DUPLICATE_WINDOW = Duration.ofMinutes(10);
 
   private final NatsConnector nats;
   private final AppProperties.Nats config;
@@ -65,6 +69,12 @@ public class JetStreamInitializer {
             config.stream().subjects(),
             info.getConfiguration().getSubjects());
       }
+      if (!DUPLICATE_WINDOW.equals(info.getConfiguration().getDuplicateWindow())) {
+        jsm.updateStream(
+            StreamConfiguration.builder(info.getConfiguration())
+                .duplicateWindow(DUPLICATE_WINDOW)
+                .build());
+      }
       return;
     } catch (JetStreamApiException e) {
       if (e.getErrorCode() != 404) {
@@ -76,6 +86,7 @@ public class JetStreamInitializer {
             .name(name)
             .subjects(config.stream().subjects())
             .storageType(StorageType.File)
+            .duplicateWindow(DUPLICATE_WINDOW)
             .build();
     jsm.addStream(streamConfig);
     log.info("Stream '{}' created with subjects={}", name, config.stream().subjects());

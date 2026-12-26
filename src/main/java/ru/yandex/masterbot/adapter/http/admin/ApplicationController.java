@@ -175,7 +175,7 @@ public class ApplicationController {
     @ApiResponse(responseCode = "404", description = "Заявка не найдена", content = @Content),
     @ApiResponse(
         responseCode = "409",
-        description = "Оценка отключена или для заявки уже выполняется оценка",
+        description = "Заявка была изменена другим запросом",
         content = @Content),
     @ApiResponse(
         responseCode = "422",
@@ -222,7 +222,7 @@ public class ApplicationController {
     @ApiResponse(responseCode = "404", description = "Заявка не найдена", content = @Content),
     @ApiResponse(
         responseCode = "409",
-        description = "Для заявки уже выполняется оценка",
+        description = "Оценка отключена или для заявки уже выполняется оценка",
         content = @Content)
   })
   public ResponseEntity<Void> restartEvaluation(

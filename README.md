@@ -144,7 +144,7 @@ python -m pytest
   и только потом копируется `src`. При изменении только исходного кода зависимости не скачиваются заново.
 - Сборка выполняется с включённым BuildKit (`DOCKER_BUILDKIT=1`), чтобы работал кэш Gradle.
 - Проверено, что .env.example содержит настройки `INF-02`, а .env исключён из Git.
-- В Compose добавлена закомментированная заготовка сервиса evaluator.
+- Compose запускает Python-оценщик вместе с остальными сервисами.
 - Изолированное окружение запускается через `docker compose up --build -d --wait`
   с настройками из `.env.example`.
 - Сообщение, записанное в JetStream, успешно читается после перезапуска NATS.
@@ -181,8 +181,6 @@ python -m pytest
 - Созданы DTO для запросов и ответов всех соответствующих эндпоинтов.
 - Добавлены OpenAPI-аннотации и схемы ответов для всех шести эндпоинтов.
 - Реализована глобальная обработка ошибок валидации с возвратом 422 ProblemDetail, включая список fieldErrors.
-- Реализации эндпоинтов оставлены в виде заглушек с ответом 501 Not Implemented, поскольку бизнес-логика не
-  входит в объём задачи.
 
 ### Intake API для лендинга
 
@@ -202,12 +200,12 @@ curl -X POST https://masterbot.example/api/v1/intake/applications \
 -H "Idempotency-Key: $(uuidgen)" \
 -H "Content-Type: application/json" \
 -d '{
-"title": "CRM для отдела продаж",
-"customer": "ООО Ромашка",
-"description": "Необходимо разработать CRM-систему для автоматизации работы отдела продаж.",
-"expectedResult": "Автоматизация обработки заявок",
-"stack": "Java, Spring Boot, PostgreSQL",
-"deadlines": "3 месяца",
+"projectName": "CRM для отдела продаж",
+"customerOrganization": "ООО Ромашка",
+"productDescription": "Необходимо разработать CRM-систему для автоматизации работы отдела продаж.",
+"expectedResultMvp": "Автоматизация обработки заявок",
+"techStackRequirements": "Java, Spring Boot, PostgreSQL",
+"deadlineText": "3 месяца",
 "customerContact": "manager@example.com",
 "utm_source": "yandex"
 }'

@@ -27,5 +27,5 @@ public record StatsResponse(
             description = "Количество заявок по рекомендации последней успешной оценки",
             example = "{\"accept\": 8, \"clarify\": 3}")
         Map<String, Long> applicationsByRecommendation,
-    @Schema(description = "Токены, потраченные на все оценки", example = "15400")
+    @Schema(description = "Токены по сохранённым результатам оценок", example = "15400")
         long totalTokens) {}

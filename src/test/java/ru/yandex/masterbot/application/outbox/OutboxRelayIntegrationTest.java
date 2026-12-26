@@ -133,11 +133,22 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
   void failsTransientEventAfterTwentyFourHours() throws Exception {
     doThrow(new MessengerSendException("temporary", null)).when(sender).send(MESSAGE);
     writer.enqueue(EVENT, MESSAGE);
-    simulatePreviousAttempts(1, "25 hours");
+    simulatePreviousAttempts(20, "25 hours");
 
     relay.deliverReady();
 
     assertThat(status()).isEqualTo("FAILED");
+  }
+
+  @Test
+  void retriesEventThatWaitedForDisabledChannelLongerThanMaxAge() throws Exception {
+    doThrow(new MessengerSendException("temporary", null)).when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+    simulatePreviousAttempts(0, "48 hours");
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("PENDING");
   }
 
   @Test
