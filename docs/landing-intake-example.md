@@ -141,9 +141,9 @@ curl -i "$BASE_URL/api/v1/applications/$APPLICATION_ID" \
 
 Ожидаемый ответ: **`200 OK`**, JSON с брифом, источником, заявителем,
 `raw_payload`, историей статусов и блоком `evaluation` (§9.1).
-В блоке `evaluation` смотрите статус задания: `PENDING` → `RUNNING` → `COMPLETED`
-(или `FAILED`). Пока задание `PENDING`, сторож его не трогает; в `FAILED`
-оно уходит только из `RUNNING` по истечении `timeout-minutes` (§8.2, `EV-04`).
+В блоке `evaluation` смотрите статус задания: `PENDING` → `COMPLETED` (или `FAILED`).
+Если результата нет дольше `EVALUATION_TIMEOUT_MINUTES` (по умолчанию 60), сторож
+переводит задание в `FAILED`, и оценку можно перезапустить (§8.2, `EV-04`).
 
 ## 4. Проверить чат аккаунт-менеджеров
 

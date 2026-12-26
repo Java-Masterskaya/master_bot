@@ -52,6 +52,7 @@ set +a # Отключить режим добавления переменных
 | `app.managers-chat.channel`      | `MANAGERS_CHAT_CHANNEL` | `yandex360`                                                    |
 | `app.managers-chat.chat-id`      | `MANAGERS_CHAT_ID`      | пусто                                                          |
 | `app.evaluation.enabled`         | `EVALUATION_ENABLED`    | `false`                                                        |
+| `app.evaluation.timeout-minutes` | `EVALUATION_TIMEOUT_MINUTES` | `60`                                                      |
 
 Режим канала: `polling` или `webhook`; реализация каналов появится в отдельных
 задачах. Логи выводятся в JSON; HTTP-ответ содержит сгенерированный
