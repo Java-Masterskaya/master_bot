@@ -91,6 +91,69 @@ class OutboxRelayIntegrationTest extends AbstractIntegrationTest {
   }
 
   @Test
+  void keepsRetryingLongOutageAndSendsOnceAfterRecovery() throws Exception {
+    doThrow(new MessengerSendException("temporary", null)).doNothing().when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+    simulatePreviousAttempts(20, "23 hours");
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("PENDING");
+    assertThat(attempts()).isEqualTo(21);
+
+    simulatePreviousAttempts(21, "23 hours");
+    relay.deliverReady();
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("SENT");
+    verify(sender, times(2)).send(MESSAGE);
+  }
+
+  @Test
+  void waitsNoLongerThanFiveMinutesBetweenAttempts() throws Exception {
+    doThrow(new MessengerSendException("temporary", null)).when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+    simulatePreviousAttempts(20, "1 hour");
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("PENDING");
+    assertThat(secondsUntilNextAttempt()).isBetween(290.0, 301.0);
+  }
+
+  @Test
+  void failsTransientEventAfterTwentyFourHours() throws Exception {
+    doThrow(new MessengerSendException("temporary", null)).when(sender).send(MESSAGE);
+    writer.enqueue(EVENT, MESSAGE);
+    simulatePreviousAttempts(1, "25 hours");
+
+    relay.deliverReady();
+
+    assertThat(status()).isEqualTo("FAILED");
+  }
+
+  private void simulatePreviousAttempts(int attempts, String age) {
+    jdbc.update(
+        """
+        UPDATE outbox SET attempts = ?, next_attempt_at = now(), created_at = now() - ?::interval
+        WHERE idempotency_key = ?
+        """,
+        attempts,
+        age,
+        MESSAGE.idempotencyKey());
+  }
+
+  private double secondsUntilNextAttempt() {
+    return jdbc.queryForObject(
+        """
+        SELECT EXTRACT(EPOCH FROM next_attempt_at - clock_timestamp())
+        FROM outbox WHERE idempotency_key = ?
+        """,
+        Double.class,
+        MESSAGE.idempotencyKey());
+  }
+
+  @Test
   void marksPermanentFailureWithoutRetry() throws Exception {
     doThrow(new MessengerSendException("permanent", null)).when(sender).send(MESSAGE);
     writer.enqueue(EVENT, MESSAGE);

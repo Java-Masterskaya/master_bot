@@ -15,6 +15,7 @@ import io.nats.client.JetStream;
 import io.nats.client.PublishOptions;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Instant;
 import java.util.UUID;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -145,7 +146,8 @@ class EvaluationRequestedOutboxHandlerTest {
         null,
         "evaluation.requested:" + JOB_ID,
         0,
-        payload);
+        payload,
+        Instant.EPOCH);
   }
 
   private static String validPayload() {

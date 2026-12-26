@@ -1,5 +1,6 @@
 package ru.yandex.masterbot.application.outbox;
 
+import java.time.Instant;
 import java.util.UUID;
 
 /** Запись очереди, полученная релеем для доставки. */
@@ -12,4 +13,5 @@ public record OutboxEvent(
     String buttonsJson,
     String idempotencyKey,
     int attempts,
-    String payloadJson) {}
+    String payloadJson,
+    Instant createdAt) {}
