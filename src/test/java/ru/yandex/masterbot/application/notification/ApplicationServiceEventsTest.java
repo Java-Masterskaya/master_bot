@@ -80,6 +80,7 @@ class ApplicationServiceEventsTest {
                     Map.of(),
                     ApplicationStatus.NEW,
                     List.of(),
+                    null,
                     0,
                     null,
                     null)));
