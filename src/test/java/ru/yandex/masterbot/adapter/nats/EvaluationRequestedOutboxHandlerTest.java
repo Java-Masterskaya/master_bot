@@ -147,7 +147,8 @@ class EvaluationRequestedOutboxHandlerTest {
         "evaluation.requested:" + JOB_ID,
         0,
         payload,
-        Instant.EPOCH);
+        Instant.EPOCH,
+        null);
   }
 
   private static String validPayload() {

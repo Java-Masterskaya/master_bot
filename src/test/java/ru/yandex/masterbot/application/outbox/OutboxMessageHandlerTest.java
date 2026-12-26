@@ -80,7 +80,8 @@ class OutboxMessageHandlerTest {
         "test-key",
         0,
         null,
-        Instant.EPOCH);
+        Instant.EPOCH,
+        null);
   }
 
   private record TestAdapter(
