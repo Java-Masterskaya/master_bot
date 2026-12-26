@@ -35,6 +35,7 @@ import ru.yandex.masterbot.config.SecurityConfig;
 import ru.yandex.masterbot.domain.Application;
 import ru.yandex.masterbot.domain.brief.Brief;
 import ru.yandex.masterbot.domain.brief.BriefField;
+import ru.yandex.masterbot.domain.requester.Requester;
 
 @WebMvcTest(IntakeController.class)
 @Import({
@@ -161,6 +162,20 @@ class IntakeControllerTest {
     ArgumentCaptor<Brief> brief = ArgumentCaptor.forClass(Brief.class);
     verify(intakeApplicationService).accept(any(), any(), brief.capture(), any());
     assertThat(brief.getValue().answers().get(BriefField.PROJECT_NAME)).isEqualTo("😀".repeat(200));
+  }
+
+  @Test
+  void trimsRequesterNameTakenFromOrganization() throws Exception {
+    Application app = Application.create(UUID.randomUUID(), 1001L, "LANDING");
+    when(intakeApplicationService.accept(any(), any(), any(), any()))
+        .thenReturn(new IntakeApplicationService.Result(app, true));
+
+    postIntake(VALID_BODY.replace("ООО Ромашка", " ".repeat(300) + "ООО Ромашка"))
+        .andExpect(status().isCreated());
+
+    ArgumentCaptor<Requester> requester = ArgumentCaptor.forClass(Requester.class);
+    verify(intakeApplicationService).accept(any(), any(), any(), requester.capture());
+    assertThat(requester.getValue().name()).isEqualTo("ООО Ромашка");
   }
 
   private ResultActions postIntake(String body) throws Exception {

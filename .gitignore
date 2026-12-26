@@ -47,5 +47,9 @@ bin/
 2Alex1531_docs/
 # Local environment secrets
 .env
+
+### Python ###
+__pycache__/
+.pytest_cache/
 /bootrun.log
 /src/main/resources/application-local.yaml

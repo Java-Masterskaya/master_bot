@@ -72,8 +72,7 @@ public class IntakeController {
     @ApiResponse(
         responseCode = "429",
         description = "Превышен лимит запросов",
-        content = @Content(schema = @Schema(implementation = ProblemDetail.class))),
-    @ApiResponse(responseCode = "501", description = "Реализация будет добавлена позднее")
+        content = @Content(schema = @Schema(implementation = ProblemDetail.class)))
   })
   public ResponseEntity<IntakeApplicationResponse> createApplication(
       @Parameter(

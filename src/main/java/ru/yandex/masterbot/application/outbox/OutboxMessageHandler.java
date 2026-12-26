@@ -4,7 +4,6 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.core.type.TypeReference;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import java.util.List;
-import java.util.Locale;
 import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.channel.exception.ChannelNotAvailableException;
 import ru.yandex.masterbot.domain.channel.Button;
@@ -25,7 +24,7 @@ public record OutboxMessageHandler(
   public void deliver(OutboxEvent event) throws DeliveryException, DeliveryDeferredException {
     OutgoingMessage message;
     try {
-      Channel channel = Channel.valueOf(event.channel().toUpperCase(Locale.ROOT));
+      Channel channel = Channel.fromName(event.channel());
       List<List<Button>> buttons =
           objectMapper.readValue(event.buttonsJson(), new TypeReference<>() {});
       message =

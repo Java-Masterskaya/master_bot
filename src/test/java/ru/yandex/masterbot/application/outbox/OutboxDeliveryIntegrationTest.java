@@ -209,6 +209,18 @@ class OutboxDeliveryIntegrationTest {
     assertRecord("SENT");
   }
 
+  @Test
+  void deliversMessageForTelemostThroughYandex() throws Exception {
+    OutgoingMessage message = createMessage(Channel.YANDEX360);
+    enqueue("EVALUATION_COMPLETED", message);
+    jdbc.update("UPDATE outbox SET channel = 'telemost' WHERE idempotency_key = ?", key);
+
+    relay.deliverReady();
+
+    verify(registry.sender(Channel.YANDEX360)).send(message);
+    assertRecord("SENT");
+  }
+
   @ParameterizedTest
   @MethodSource("failureCases")
   void classifiesFailureThroughItsChannel(Channel channel, SendFailureKind kind) throws Exception {

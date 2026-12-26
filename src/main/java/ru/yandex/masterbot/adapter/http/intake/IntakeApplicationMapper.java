@@ -26,6 +26,6 @@ public class IntakeApplicationMapper {
   }
 
   public Requester toRequester(IntakeApplicationRequest request) {
-    return new Requester("LANDING", null, null, request.getCustomerOrganization());
+    return new Requester("LANDING", null, null, request.getCustomerOrganization().trim());
   }
 }

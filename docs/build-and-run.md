@@ -112,7 +112,7 @@ docker compose ps # Все четыре сервиса должны стать '
 Для сброса данных при новом запуске удобно использовать следующую команду:
 
 ```bash
-docker compose up --remove-orphans   # перезапуск со сбросом старых данных (например после изменений в docker-compose.yaml)
+docker compose down -v   # удалить контейнеры и данные; следующий up начнёт с пустой базы
 ```
 
 ---
@@ -158,7 +158,7 @@ docker compose up -d nats
 #### Вариант B. PostgreSQL в Docker
 
 ```bash
-docker compose up -d postgres
+docker compose up -d db
 ```
 
 #### Запуск приложения с профилем
@@ -225,7 +225,7 @@ docker compose down -v          # удалить также данные Postgre
 ```
 
 ```bash
-docker compose up --remove-orphans   # перезапуск со сбросом старых данных (например после изменений в docker-compose.yaml)
+docker compose down -v   # удалить контейнеры и данные; следующий up начнёт с пустой базы
 ```
 
 ---

@@ -7,7 +7,9 @@ import io.nats.client.JetStreamManagement;
 import io.nats.client.Nats;
 import io.nats.client.Options;
 import io.nats.client.api.ConsumerInfo;
+import io.nats.client.api.StreamConfiguration;
 import io.nats.client.api.StreamInfo;
+import java.time.Duration;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.junit.jupiter.Container;
@@ -52,6 +54,28 @@ class JetStreamInitializerTest {
 
       assertThat(jsm.getStreamInfo("EVAL")).isNotNull();
       assertThat(jsm.getConsumerInfo("EVAL", "results")).isNotNull();
+    }
+  }
+
+  @Test
+  void keepsTenMinuteDeduplicationWindowInNewAndExistingStream() throws Exception {
+    String url = "nats://" + NATS.getHost() + ":" + NATS.getMappedPort(4222);
+
+    try (Connection nc = Nats.connect(Options.builder().server(url).build());
+        NatsConnector connector = new NatsConnector(testProperties(url))) {
+      JetStreamManagement jsm = nc.jetStreamManagement();
+      new JetStreamInitializer(connector, testProperties(url)).init();
+      assertThat(jsm.getStreamInfo("EVAL").getConfiguration().getDuplicateWindow())
+          .isEqualTo(Duration.ofMinutes(10));
+
+      jsm.updateStream(
+          StreamConfiguration.builder(jsm.getStreamInfo("EVAL").getConfiguration())
+              .duplicateWindow(Duration.ofMinutes(2))
+              .build());
+      new JetStreamInitializer(connector, testProperties(url)).init();
+
+      assertThat(jsm.getStreamInfo("EVAL").getConfiguration().getDuplicateWindow())
+          .isEqualTo(Duration.ofMinutes(10));
     }
   }
 
