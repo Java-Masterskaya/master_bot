@@ -72,7 +72,7 @@ public class JdbcOutboxStore implements OutboxStore {
             """
             SELECT
                 id, event_type, channel, recipient, text, buttons,
-                idempotency_key, attempts, payload
+                idempotency_key, attempts, payload, created_at
             FROM outbox
             WHERE status = 'PENDING'
               AND next_attempt_at <= statement_timestamp()
@@ -93,7 +93,8 @@ public class JdbcOutboxStore implements OutboxStore {
                 rs.getString("buttons"),
                 rs.getString("idempotency_key"),
                 rs.getInt("attempts"),
-                rs.getString("payload")))
+                rs.getString("payload"),
+                rs.getTimestamp("created_at").toInstant()))
         .list();
   }
 

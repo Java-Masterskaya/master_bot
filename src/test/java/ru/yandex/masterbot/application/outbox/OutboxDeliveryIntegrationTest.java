@@ -43,6 +43,7 @@ import ru.yandex.masterbot.application.channel.ChannelRegistry;
 import ru.yandex.masterbot.application.channel.exception.ChannelNotAvailableException;
 import ru.yandex.masterbot.application.evaluation.EvaluationResultService;
 import ru.yandex.masterbot.config.AppProperties;
+import ru.yandex.masterbot.config.ClockConfiguration;
 import ru.yandex.masterbot.config.OutboxConfiguration;
 import ru.yandex.masterbot.domain.channel.Button;
 import ru.yandex.masterbot.domain.channel.Channel;
@@ -366,6 +367,7 @@ class OutboxDeliveryIntegrationTest {
   @EnableJpaRepositories(basePackageClasses = OutboxJpaRepository.class)
   @Import({
     TestcontainersConfiguration.class,
+    ClockConfiguration.class,
     OutboxConfiguration.class,
     ChannelRegistry.class,
     OutboxRelay.class,

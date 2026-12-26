@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
@@ -70,7 +71,16 @@ class OutboxMessageHandlerTest {
 
   private static OutboxEvent createEvent(String channel, String buttons) {
     return new OutboxEvent(
-        UUID.randomUUID(), "DIALOG_MESSAGE", channel, "chat", "text", buttons, "test-key", 0, null);
+        UUID.randomUUID(),
+        "DIALOG_MESSAGE",
+        channel,
+        "chat",
+        "text",
+        buttons,
+        "test-key",
+        0,
+        null,
+        Instant.EPOCH);
   }
 
   private record TestAdapter(
