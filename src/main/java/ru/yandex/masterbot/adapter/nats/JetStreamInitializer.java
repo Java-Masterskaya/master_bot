@@ -17,16 +17,16 @@ import org.springframework.stereotype.Component;
 import ru.yandex.masterbot.config.AppProperties;
 
 @Component
-@ConditionalOnProperty(name = "app.nats.enabled", havingValue = "true", matchIfMissing = true)
+@ConditionalOnProperty(name = "app.evaluation.enabled", havingValue = "true")
 public class JetStreamInitializer {
   private static final Logger log = LoggerFactory.getLogger(JetStreamInitializer.class);
 
-  private final JetStreamManagement jsm;
+  private final NatsConnector nats;
   private final AppProperties.Nats config;
   private volatile boolean initialized;
 
-  public JetStreamInitializer(JetStreamManagement jsm, AppProperties properties) {
-    this.jsm = jsm;
+  public JetStreamInitializer(NatsConnector nats, AppProperties properties) {
+    this.nats = nats;
     this.config = properties.nats();
   }
 
@@ -38,8 +38,10 @@ public class JetStreamInitializer {
     }
 
     try {
-      ensureStream();
-      ensureConsumer();
+      nats.connect();
+      JetStreamManagement jsm = nats.connection().jetStreamManagement();
+      ensureStream(jsm);
+      ensureConsumer(jsm);
       initialized = true;
       log.info("NATS JetStream initialization completed");
     } catch (Exception exception) {
@@ -49,7 +51,7 @@ public class JetStreamInitializer {
     }
   }
 
-  private void ensureStream() throws IOException, JetStreamApiException {
+  private void ensureStream(JetStreamManagement jsm) throws IOException, JetStreamApiException {
     String name = config.stream().name();
     try {
       StreamInfo info = jsm.getStreamInfo(name);
@@ -79,7 +81,7 @@ public class JetStreamInitializer {
     log.info("Stream '{}' created with subjects={}", name, config.stream().subjects());
   }
 
-  private void ensureConsumer() throws IOException, JetStreamApiException {
+  private void ensureConsumer(JetStreamManagement jsm) throws IOException, JetStreamApiException {
     String stream = config.stream().name();
     String consumer = config.consumer().name();
     try {

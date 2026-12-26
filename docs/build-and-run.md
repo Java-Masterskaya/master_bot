@@ -53,6 +53,9 @@ set +a # Отключить режим добавления переменных
 | `app.managers-chat.chat-id`      | `MANAGERS_CHAT_ID`      | пусто                                                          |
 | `app.evaluation.enabled`         | `EVALUATION_ENABLED`    | `false`                                                        |
 
+При `EVALUATION_ENABLED=false` NATS не нужен. При `true` сервис стартует и принимает
+заявки и без NATS: запросы на оценку ждут в outbox, а health показывает `DOWN`.
+
 Режим канала: `polling` или `webhook`; реализация каналов появится в отдельных
 задачах. Логи выводятся в JSON; HTTP-ответ содержит сгенерированный
 `X-Correlation-ID`, а логи операции — поле `correlationId`. Фоновые задачи
