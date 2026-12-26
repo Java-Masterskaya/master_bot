@@ -3,44 +3,65 @@ package ru.yandex.masterbot.adapter.http.intake.dto;
 import com.fasterxml.jackson.annotation.JsonAnyGetter;
 import com.fasterxml.jackson.annotation.JsonAnySetter;
 import io.swagger.v3.oas.annotations.media.Schema;
-import jakarta.validation.constraints.NotBlank;
-import jakarta.validation.constraints.Size;
 import java.util.LinkedHashMap;
 import java.util.Map;
+import ru.yandex.masterbot.adapter.http.intake.validation.BriefAnswer;
+import ru.yandex.masterbot.domain.brief.BriefField;
 
 /** Данные заявки, поступившей через публичную intake-форму. */
 @Schema(description = "Данные новой заявки из лендинг-формы")
 public class IntakeApplicationRequest {
-  @Size(min = 3, max = 200, message = "Название должно содержать от 3 до 200 символов")
-  @Schema(description = "Название проекта", example = "CRM для отдела продаж")
+  @BriefAnswer(BriefField.PROJECT_NAME)
+  @Schema(
+      description = "Название проекта",
+      example = "CRM для отдела продаж",
+      minLength = 3,
+      maxLength = 200,
+      requiredMode = Schema.RequiredMode.REQUIRED)
   String projectName;
 
-  @Size(min = 2, max = 200, message = "Название заказчика должно содержать от 2 до 200 символов")
-  @Schema(description = "Организация-заказчик", example = "ООО Ромашка")
+  @BriefAnswer(BriefField.CUSTOMER_ORGANIZATION)
+  @Schema(
+      description = "Организация-заказчик",
+      example = "ООО Ромашка",
+      minLength = 2,
+      maxLength = 200,
+      requiredMode = Schema.RequiredMode.REQUIRED)
   String customerOrganization;
 
-  @NotBlank(message = "Описание обязательно")
-  @Size(min = 30, max = 3000, message = "Описание должно содержать от 30 до 3000 символов")
+  @BriefAnswer(BriefField.PRODUCT_DESCRIPTION)
   @Schema(
-      description = "Описание проекта, не менее 30 символов",
+      description = "Описание проекта",
       example = "Необходимо разработать CRM-систему для автоматизации работы отдела продаж.",
+      minLength = 30,
+      maxLength = 3000,
       requiredMode = Schema.RequiredMode.REQUIRED)
   String productDescription;
 
-  @Size(
-      min = 10,
-      max = 2000,
-      message = "Ожидаемый результат должен содержать от 10 до 2000 символов")
-  @Schema(description = "Ожидаемый результат проекта", example = "Автоматизация обработки заявок")
+  @BriefAnswer(BriefField.EXPECTED_RESULT_MVP)
+  @Schema(
+      description = "Ожидаемый результат проекта",
+      example = "Автоматизация обработки заявок",
+      minLength = 10,
+      maxLength = 2000,
+      requiredMode = Schema.RequiredMode.REQUIRED)
   String expectedResultMvp;
 
-  @Schema(description = "Технологический стек", example = "Java, Spring Boot, PostgreSQL")
+  @BriefAnswer(BriefField.TECH_STACK_REQUIREMENTS)
+  @Schema(
+      description = "Технологический стек и ограничения; если их нет — «нет»",
+      example = "Java, Spring Boot, PostgreSQL",
+      requiredMode = Schema.RequiredMode.REQUIRED)
   String techStackRequirements;
 
-  @Schema(description = "Желаемые сроки реализации", example = "3 месяца")
+  @BriefAnswer(BriefField.DEADLINE_TEXT)
+  @Schema(
+      description = "Желаемые сроки реализации",
+      example = "3 месяца",
+      requiredMode = Schema.RequiredMode.REQUIRED)
   String deadlineText;
 
-  @NotBlank(message = "Контакт заказчика обязателен")
+  @BriefAnswer(BriefField.CUSTOMER_CONTACT)
   @Schema(
       description = "Контакт для обратной связи",
       example = "manager@example.com",
