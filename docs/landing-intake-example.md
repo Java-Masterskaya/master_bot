@@ -20,7 +20,7 @@ cp .env.example .env  # ⚠️ если файла .env ещё нет
 - `INTAKE_TOKEN` — токен лендинга.
 - `ADMIN_TOKEN` — токен администратора.
 - Учётные данные для `psql` — из `.env`: `DB_USER` и `DB_PASSWORD`
-  (в `DB_URL=jdbc:postgresql://localhost:5432/master-bot?currentSchema=db` имя БД — `master-bot`).
+  (в `DB_URL=jdbc:postgresql://localhost:5433/master-bot?currentSchema=db` имя БД — `master-bot`).
 - Для появления оценки в чате: `EVALUATION_ENABLED=true` в `.env`, запущенный
     Python-оценщик (`evaluator` в compose) и доступный чат аккаунт-менеджеров.
 
