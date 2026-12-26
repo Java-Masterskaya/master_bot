@@ -117,6 +117,26 @@ docker compose up --remove-orphans   # перезапуск со сбросом 
 
 ---
 
+### Стенд без внешних ключей
+
+Telegram, Яндекс 360 и LLM заменяет один мок-сервис `mocks`. Он запускается только
+с профилем `mock`, все настройки лежат в `.env.mock`.
+
+```bash
+docker compose --env-file .env.mock --profile mock up --build --wait
+```
+
+Написать боту и посмотреть, что он ответил:
+
+```bash
+curl localhost:8090/ctl -d '{"channel": "telegram", "user": "777", "text": "/start"}'
+curl localhost:8090/ctl
+```
+
+Ответы мока LLM начинаются с `[MOCK]`: о качестве настоящих оценок они ничего не говорят.
+
+---
+
 ### Локальный запуск: NATS в Docker + приложение на хосте
 
 Приложение запускается на хосте с профилем `local` и использует
