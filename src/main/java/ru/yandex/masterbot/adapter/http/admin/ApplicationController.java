@@ -185,10 +185,13 @@ public class ApplicationController {
   public ResponseEntity<TransitionResponse> transition(
       @Parameter(description = "UUID заявки", in = ParameterIn.PATH) @PathVariable UUID id,
       @Parameter(description = "Актор, инициирующий переход", in = ParameterIn.HEADER)
-          @RequestHeader("X-Actor")
+          @RequestHeader(value = "X-Actor", required = false)
           String actor,
       @Valid @RequestBody TransitionRequest request) {
 
+    if (actor == null) {
+      throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Отсутствует заголовок X-Actor");
+    }
     String normalizedActor = actor.strip();
     if (normalizedActor.isEmpty()
         || normalizedActor.codePointCount(0, normalizedActor.length()) > 255) {
