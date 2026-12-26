@@ -38,6 +38,39 @@ public class ApplicationStatsAdapter implements ApplicationStatsQuery {
           bySource.merge(rs.getString("source"), count, Long::sum);
         });
 
+    Map<String, Long> byRecommendation = new LinkedHashMap<>();
+    jdbc.sql(
+            """
+            SELECT recommendation, count(*) AS total
+            FROM (
+              SELECT DISTINCT ON (ej.application_id)
+                     er.result_payload ->> 'recommendation' AS recommendation
+              FROM evaluation_results er
+              JOIN evaluation_jobs ej ON ej.id = er.job_id
+              WHERE ej.status = 'COMPLETED'
+              ORDER BY ej.application_id, er.created_at DESC, ej.created_at DESC, ej.id DESC
+            ) latest
+            WHERE recommendation IS NOT NULL
+            GROUP BY recommendation
+            ORDER BY recommendation
+            """)
+        .query(rs -> {
+          byRecommendation.put(rs.getString("recommendation"), rs.getLong("total"));
+        });
+
+    long totalTokens =
+        jdbc.sql(
+                """
+                SELECT COALESCE(SUM(tokens.value::text::numeric), 0)
+                FROM evaluation_results er
+                CROSS JOIN LATERAL (VALUES
+                  (er.result_payload #> '{usage,promptTokens}'),
+                  (er.result_payload #> '{usage,completionTokens}')) AS tokens(value)
+                WHERE jsonb_typeof(tokens.value) = 'number'
+                """)
+            .query(Long.class)
+            .single();
+
     return jdbc.sql(
             """
             WITH first_decisions AS (
@@ -63,7 +96,9 @@ public class ApplicationStatsAdapter implements ApplicationStatsQuery {
                 bySource,
                 rs.getLong("last7"),
                 rs.getLong("last30"),
-                rs.getObject("median_seconds", Long.class)))
+                rs.getObject("median_seconds", Long.class),
+                byRecommendation,
+                totalTokens))
         .single();
   }
 }
