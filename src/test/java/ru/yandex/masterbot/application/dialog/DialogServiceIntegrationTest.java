@@ -134,7 +134,9 @@ public class DialogServiceIntegrationTest extends AbstractIntegrationTest {
         new IncomingEvent.ButtonPress(Channel.TELEGRAM, "submit-final", user, "submit", "v7");
     assertThat(processor.process(submit)).isEqualTo(IncomingEventProcessor.Outcome.PROCESSED);
     assertThat(applicationRepository.count()).isEqualTo(1);
-    UUID applicationId = applicationRepository.findAll().getFirst().getId();
+    var created = applicationRepository.findAll().getFirst();
+    assertThat(created.getSource()).isEqualTo("TELEGRAM");
+    UUID applicationId = created.getId();
     String prefix = "application:" + applicationId + ":created:";
     String notificationQuery =
         "SELECT idempotency_key, recipient FROM outbox WHERE idempotency_key LIKE ?";
