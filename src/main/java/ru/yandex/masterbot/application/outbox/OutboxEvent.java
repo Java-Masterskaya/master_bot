@@ -14,4 +14,5 @@ public record OutboxEvent(
     String idempotencyKey,
     int attempts,
     String payloadJson,
-    Instant createdAt) {}
+    Instant createdAt,
+    String lastError) {}

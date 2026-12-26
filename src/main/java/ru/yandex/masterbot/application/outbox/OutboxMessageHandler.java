@@ -50,7 +50,11 @@ public record OutboxMessageHandler(
     try {
       sender.send(message);
     } catch (MessengerSendException e) {
-      throw new DeliveryException(classifier.classify(e), "Messenger delivery failed", e);
+      throw new DeliveryException(
+          classifier.classify(e),
+          classifier.retryAfter(e).orElse(null),
+          "Messenger delivery failed",
+          e);
     }
   }
 }
